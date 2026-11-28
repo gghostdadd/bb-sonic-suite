@@ -41,7 +41,7 @@ body {
 #crt { animation: flicker 8s infinite; }
 
 #display {
-  font-size: 13px;
+  font-size: 15px;
   line-height: 1.45;
   color: #e0e0e0;
   white-space: pre;
@@ -81,11 +81,11 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 76px;
-  min-width: 76px;
+  width: 90px;
+  min-width: 90px;
   border: 1px solid #333;
-  padding: 4px;
-  gap: 3px;
+  padding: 5px;
+  gap: 4px;
   background: #0a0900;
   position: relative;
 }
@@ -93,14 +93,14 @@ body {
 .channel.master {
   border-color: #555;
   background: #0d0b02;
-  width: 90px;
-  min-width: 90px;
+  width: 115px;
+  min-width: 115px;
   margin-left: 4px;
   height: 100%;
 }
 
 .ch-label {
-  font-size: 10px;
+  font-size: 12px;
   color: #999;
   letter-spacing: 1px;
   text-align: center;
@@ -113,12 +113,12 @@ body {
 }
 
 .ch-remove {
-  font-size: 9px;
+  font-size: 11px;
   color: #555;
   cursor: pointer;
   position: absolute;
-  top: 2px;
-  right: 3px;
+  top: 3px;
+  right: 4px;
 }
 .ch-remove:hover { color: #ff4444; }
 
@@ -130,17 +130,17 @@ body {
 }
 
 .knob-label {
-  font-size: 8px;
+  font-size: 10px;
   color: #666;
-  width: 16px;
+  width: 20px;
   text-align: right;
   flex-shrink: 0;
 }
 
 .knob-val {
-  font-size: 8px;
+  font-size: 10px;
   color: #777;
-  width: 20px;
+  width: 24px;
   text-align: left;
   flex-shrink: 0;
 }
@@ -148,18 +148,18 @@ body {
 .fader-area {
   display: flex;
   align-items: stretch;
-  gap: 2px;
-  height: 90px;
+  gap: 3px;
+  height: 100px;
   width: 100%;
 }
 
 .meter-col {
-  width: 8px;
+  width: 10px;
   flex-shrink: 0;
 }
 
 .meter-bar {
-  width: 6px;
+  width: 8px;
   height: 100%;
   background: #111;
   border: 1px solid #333;
@@ -216,10 +216,10 @@ body {
 }
 
 .fader-val {
-  font-size: 9px;
+  font-size: 11px;
   color: #888;
   text-align: center;
-  margin-top: 1px;
+  margin-top: 2px;
   white-space: nowrap;
 }
 
@@ -233,8 +233,8 @@ body {
   color: #e0e0e0;
   border: 1px solid #444;
   font-family: Menlo, Consolas, monospace;
-  font-size: 9px;
-  padding: 2px 5px;
+  font-size: 11px;
+  padding: 3px 6px;
   cursor: pointer;
   letter-spacing: 0.5px;
   text-shadow: 0 0 8px rgba(255,255,255,0.2);
@@ -249,8 +249,8 @@ body {
   color: #e0e0e0;
   border: 1px solid #444;
   font-family: Menlo, Consolas, monospace;
-  font-size: 8px;
-  padding: 2px 1px;
+  font-size: 11px;
+  padding: 3px 2px;
   cursor: pointer;
   width: 100%;
   text-shadow: 0 0 8px rgba(255,255,255,0.15);
@@ -260,14 +260,14 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  min-width: 28px;
+  width: 32px;
+  min-width: 32px;
   align-self: stretch;
   border: 1px dashed #333;
   cursor: pointer;
   color: #555;
-  font-size: 16px;
-  margin-left: 2px;
+  font-size: 18px;
+  margin-left: 3px;
 }
 .add-channel:hover { border-color: #888; color: #aaa; }
 
@@ -307,7 +307,7 @@ body {
 
 <script>
 const W = 80;
-const MIXER_ROWS = 16;
+const MIXER_ROWS = 20;
 let actx = null;
 let masterGain = null;
 let analyserL = null;
@@ -424,7 +424,7 @@ function fmtPan(v) { return v === 0 ? 'C' : (v < 0 ? 'L' + Math.abs(v) : 'R' + v
 
 // ── KNOB ───────────────────────────────────────
 function createKnob(opts) {
-  const SIZE = 28;
+  const SIZE = 34;
   const dpr = window.devicePixelRatio || 1;
   const canvas = document.createElement('canvas');
   canvas.width = SIZE * dpr;
