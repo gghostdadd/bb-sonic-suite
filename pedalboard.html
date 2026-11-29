@@ -2317,6 +2317,21 @@ function loadPresetFromHash() {
 document.addEventListener('click', () => ensureAudio(), { once: true });
 
 if (!loadPresetFromHash()) addSlot('sd1');
+
+function scaleCrt() {
+  const crt = document.getElementById('crt');
+  crt.style.transform = '';
+  crt.style.transformOrigin = 'top center';
+  const pad = 16;
+  const crtW = crt.scrollWidth;
+  const vpW = window.innerWidth;
+  if (crtW + pad * 2 > vpW) {
+    const s = (vpW - pad * 2) / crtW;
+    crt.style.transform = `scale(${s})`;
+  }
+}
+scaleCrt();
+window.addEventListener('resize', scaleCrt);
 </script>
 </body>
 </html>

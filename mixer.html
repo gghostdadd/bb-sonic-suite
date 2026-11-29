@@ -66,6 +66,7 @@ body {
 
 .channels-scroll {
   display: flex;
+  align-items: flex-start;
   overflow-x: auto;
   gap: 2px;
   flex: 1;
@@ -307,7 +308,7 @@ body {
 
 <script>
 const W = 80;
-const MIXER_ROWS = 18;
+const MIXER_ROWS = 14;
 let actx = null;
 let masterGain = null;
 let analyserL = null;
@@ -1336,7 +1337,33 @@ renderChannels();
 render();
 drawMeters();
 
-window.addEventListener('resize', () => positionControls());
+window.addEventListener('resize', () => { positionControls(); scaleCrt(); });
+
+function scaleCrt() {
+  const crt = document.getElementById('crt');
+  crt.style.transform = '';
+  crt.style.transformOrigin = 'top center';
+  const pad = 16;
+  const crtW = crt.scrollWidth;
+  const vpW = window.innerWidth;
+  if (crtW + pad * 2 > vpW) {
+    const s = (vpW - pad * 2) / crtW;
+    crt.style.transform = `scale(${s})`;
+  }
+}
+scaleCrt();
+
+function fitWindow() {
+  const crt = document.getElementById('crt');
+  if (!crt) return;
+  const r = crt.getBoundingClientRect();
+  const chromeW = window.outerWidth - window.innerWidth;
+  const chromeH = window.outerHeight - window.innerHeight;
+  const w = Math.ceil(r.width) + 20 + chromeW;
+  const h = Math.ceil(r.height) + 40 + chromeH;
+  window.resizeTo(w, h);
+}
+fitWindow();
 </script>
 </body>
 </html>
