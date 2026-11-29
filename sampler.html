@@ -136,6 +136,13 @@ body {
   background: rgba(0, 191, 255, 0.08);
 }
 
+.btn.mon-active {
+  color: #e8c840;
+  border-color: #e8c840;
+  text-shadow: 0 0 12px rgba(232, 200, 64, 0.5);
+  background: rgba(232, 200, 64, 0.08);
+}
+
 #file-input { display: none; }
 
 .btn:disabled {
@@ -251,7 +258,7 @@ body {
         <option value="">── NO DEVICES ──</option>
       </select>
       <button class="btn" onclick="requestAccess()" style="padding:4px 6px;font-size:11px;" title="Detect input devices">⟳</button>
-      <span style="width:38px;"></span>
+      <button class="btn" id="btn-monitor" onclick="toggleMonitor()" style="padding:4px 6px;font-size:11px;" title="Monitor input through output">MON</button>
     </div>
 
     <div class="panel-row" style="justify-content:center;">
@@ -355,6 +362,7 @@ let inputGainNode = null;
 let processorNode = null;
 let silentGain = null;
 let outputGainNode = null;
+let monitorActive = false;
 let analyserSplitter = null;
 let playbackAnalyserL = null;
 let playbackAnalyserR = null;
@@ -582,7 +590,8 @@ function render() {
   lines.push(pad(''));
 
   // Info lines
-  lines.push(pad('  INPUT: ' + truncDev.padEnd(22) + 'STATUS: ' + statusTxt.padEnd(12) + 'LEN: ' + t));
+  const monTag = monitorActive ? ' [MON]' : '';
+  lines.push(pad('  INPUT: ' + truncDev.padEnd(22) + 'STATUS: ' + statusTxt.padEnd(12) + 'LEN: ' + t + monTag));
 
   const notePad = noteDisp.padEnd(10);
   const rootPad = rootDisp.padEnd(6);
@@ -819,6 +828,7 @@ async function switchDevice() {
     selectedDeviceId = '';
     await connectBusReceiver(sourceId);
     errorMsg = '';
+    if (!monitorActive) toggleMonitor();
     return;
   }
 
@@ -871,6 +881,9 @@ async function initAudio() {
     silentGain.connect(audioCtx.destination);
 
     setupOutputChain();
+    if (monitorActive) {
+      try { inputGainNode.connect(outputGainNode); } catch(e) {}
+    }
 
     if (devices.length === 0) {
       await populateDevices();
@@ -1122,6 +1135,18 @@ function changeOutputGain() {
   if (outputGainNode) outputGainNode.gain.value = db <= -60 ? 0 : Math.pow(10, db / 20);
 }
 function resetOutputGain() { document.getElementById('output-slider').value = 0; changeOutputGain(); }
+
+function toggleMonitor() {
+  monitorActive = !monitorActive;
+  document.getElementById('btn-monitor').classList.toggle('mon-active', monitorActive);
+  if (!inputGainNode || !audioCtx) return;
+  if (!outputGainNode) ensureAudioCtx();
+  if (monitorActive) {
+    try { inputGainNode.connect(outputGainNode); } catch(e) {}
+  } else {
+    try { inputGainNode.disconnect(outputGainNode); } catch(e) {}
+  }
+}
 
 // ── TRIM ──────────────────────────────────────────
 
@@ -1930,6 +1955,10 @@ async function connectBusReceiver(sourceId) {
 
   busReceiverNode.connect(inputGainNode);
   inputGainNode.connect(processorNode);
+  if (monitorActive) {
+    if (!outputGainNode) ensureAudioCtx();
+    try { inputGainNode.connect(outputGainNode); } catch(e) {}
+  }
 }
 
 function disconnectBusReceiver() {

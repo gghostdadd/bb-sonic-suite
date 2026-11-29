@@ -145,6 +145,13 @@ body {
   background: rgba(0, 191, 255, 0.08);
 }
 
+.btn.mon-active {
+  color: #e8c840;
+  border-color: #e8c840;
+  text-shadow: 0 0 12px rgba(232, 200, 64, 0.5);
+  background: rgba(232, 200, 64, 0.08);
+}
+
 
 
 #file-input { display: none; }
@@ -304,6 +311,7 @@ body {
         <option value="">── NO DEVICES ──</option>
       </select>
       <button class="btn" onclick="requestAccess()" style="padding:4px 6px;font-size:11px;" title="Detect input devices">⟳</button>
+      <button class="btn" id="btn-monitor" onclick="toggleMonitor()" style="padding:4px 6px;font-size:11px;" title="Monitor input through output">MON</button>
     </div>
 
     <div class="panel-row" style="justify-content:flex-start;padding-left:60px;">
@@ -395,6 +403,7 @@ let inputGainNode = null;
 let processorNode = null;
 let silentGain = null;
 let outputGainNode = null;
+let monitorActive = false;
 let chunks = [];
 let recordStart = 0;
 let elapsed = 0;
@@ -615,7 +624,8 @@ function render() {
 
   lines.push(hBar('─'));
   lines.push(pad(''));
-  lines.push(pad('  INPUT:  ' + truncDev));
+  const monTag = monitorActive ? '  [MON]' : '';
+  lines.push(pad('  INPUT:  ' + truncDev + monTag));
   const speedTag = playSpeed !== 1 ? `[${playSpeed}×]` : '';
   const recSpeedTag = recordSpeed !== 1 ? `[REC@${recordSpeed}×]` : '';
   const loopTag = loopEnabled ? '[LOOP]' : '';
@@ -808,6 +818,7 @@ async function switchDevice() {
     selectedDeviceId = '';
     await connectBusReceiver(sourceId);
     errorMsg = '';
+    if (!monitorActive) toggleMonitor();
     return;
   }
 
@@ -872,6 +883,10 @@ async function initAudio() {
     inputGainNode.connect(processorNode);
     processorNode.connect(silentGain);
     silentGain.connect(audioCtx.destination);
+    if (monitorActive) {
+      ensureOutputGain();
+      try { inputGainNode.connect(outputGainNode); } catch(e) {}
+    }
 
     if (devices.length === 0) {
       await populateDevices();
@@ -1362,6 +1377,18 @@ function resetOutputGain() {
   changeOutputGain();
 }
 
+function toggleMonitor() {
+  monitorActive = !monitorActive;
+  document.getElementById('btn-monitor').classList.toggle('mon-active', monitorActive);
+  if (!inputGainNode || !audioCtx) return;
+  ensureOutputGain();
+  if (monitorActive) {
+    try { inputGainNode.connect(outputGainNode); } catch(e) {}
+  } else {
+    try { inputGainNode.disconnect(outputGainNode); } catch(e) {}
+  }
+}
+
 // ── OUTPUT DEVICE & BUS ─────────────────────────────────
 
 let busOnly = false;
@@ -1661,6 +1688,10 @@ async function connectBusReceiver(sourceId) {
 
   busReceiverNode.connect(inputGainNode);
   inputGainNode.connect(processorNode);
+  if (monitorActive) {
+    ensureOutputGain();
+    try { inputGainNode.connect(outputGainNode); } catch(e) {}
+  }
 }
 
 function disconnectBusReceiver() {
