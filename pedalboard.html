@@ -487,12 +487,13 @@ class BusReceiverSAB extends AudioWorkletProcessor {
     this.samples = new Float32Array(sab, 16);
     this.bufferSize = bufferSize;
     this.channels = channels || 1;
+    this.readIdx = Atomics.load(this.indices, 0);
   }
   process(inputs, outputs) {
     const output = outputs[0][0];
     if (!output) return true;
     const writeIdx = Atomics.load(this.indices, 0);
-    const readIdx = Atomics.load(this.indices, 1);
+    const readIdx = this.readIdx;
     const channels = this.channels;
     const needed = output.length * channels;
     let available = (writeIdx - readIdx + this.bufferSize) % this.bufferSize;
@@ -506,7 +507,7 @@ class BusReceiverSAB extends AudioWorkletProcessor {
           output[i] = this.samples[(readIdx + i) % this.bufferSize];
         }
       }
-      Atomics.store(this.indices, 1, (readIdx + needed) % this.bufferSize);
+      this.readIdx = (readIdx + needed) % this.bufferSize;
     }
     return true;
   }
