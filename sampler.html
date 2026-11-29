@@ -864,7 +864,7 @@ async function initAudio() {
     };
     if (selectedDeviceId) audioConstraints.deviceId = { exact: selectedDeviceId };
     stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
-    audioCtx = new AudioContext({ sampleRate: SAMPLE_RATE });
+    audioCtx = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: 'interactive' });
     sourceNode = audioCtx.createMediaStreamSource(stream);
 
     const gainDb = parseFloat(document.getElementById('gain-slider').value);
@@ -906,7 +906,7 @@ async function initAudio() {
 
 function ensureAudioCtx() {
   if (!audioCtx) {
-    audioCtx = new AudioContext({ sampleRate: SAMPLE_RATE });
+    audioCtx = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: 'interactive' });
     setupOutputChain();
   }
 }
@@ -935,7 +935,7 @@ async function toggleRecord() {
   if (state === 'recording') return;
   if (busActiveSrc) {
     if (!audioCtx) {
-      audioCtx = new AudioContext({ sampleRate: SAMPLE_RATE });
+      audioCtx = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: 'interactive' });
       setupOutputChain();
     }
     if (audioCtx.state === 'suspended') await audioCtx.resume();
@@ -1919,7 +1919,7 @@ async function connectBusReceiver(sourceId) {
   const src = busSources[sourceId];
   if (!src) return;
   if (!audioCtx) {
-    audioCtx = new AudioContext({ sampleRate: SAMPLE_RATE });
+    audioCtx = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: 'interactive' });
     setupOutputChain();
   }
   await initBusWorklets();

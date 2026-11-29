@@ -739,7 +739,7 @@ function getWavetableSample(bankName, pos, phase) {
 // ── AUDIO SETUP ──────────────────────────────────
 function ensureAudio() {
   if (audioCtx) return;
-  audioCtx = new AudioContext();
+  audioCtx = new AudioContext({ latencyHint: 'interactive' });
 
   masterGain = audioCtx.createGain();
   const volDb = parseInt(document.getElementById('master-vol').value);

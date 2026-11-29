@@ -908,7 +908,7 @@ render();
 // ══════════════════════════════════════════
 function ensureAudio() {
   if (actx) return;
-  actx = new AudioContext();
+  actx = new AudioContext({ latencyHint: 'interactive' });
   inputGain = actx.createGain();
   inputGain.gain.value = 0;
   outputGain = actx.createGain();

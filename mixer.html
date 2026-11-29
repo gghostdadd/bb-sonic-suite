@@ -322,7 +322,7 @@ let totalLines = 0;
 
 function ensureAudio() {
   if (actx) return;
-  actx = new (window.AudioContext || window.webkitAudioContext)();
+  actx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
   masterGain = actx.createGain();
   masterGain.gain.value = 1;
   const splitter = actx.createChannelSplitter(2);

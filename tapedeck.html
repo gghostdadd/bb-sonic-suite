@@ -867,7 +867,7 @@ async function initAudio() {
     }
     stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
     if (!audioCtx) {
-      audioCtx = new AudioContext({ sampleRate: sampleRate });
+      audioCtx = new AudioContext({ sampleRate: sampleRate, latencyHint: 'interactive' });
     }
     sourceNode = audioCtx.createMediaStreamSource(stream);
 
@@ -913,7 +913,7 @@ async function toggleRecord() {
   if (state === 'recording') return;  // already recording
   if (busActiveSrc) {
     if (!audioCtx) {
-      audioCtx = new AudioContext({ sampleRate: sampleRate });
+      audioCtx = new AudioContext({ sampleRate: sampleRate, latencyHint: 'interactive' });
     }
     if (audioCtx.state === 'suspended') await audioCtx.resume();
   } else {
@@ -1095,7 +1095,7 @@ async function playBack() {
 
   // Ensure audio context
   if (!audioCtx) {
-    audioCtx = new AudioContext({ sampleRate: sampleRate });
+    audioCtx = new AudioContext({ sampleRate: sampleRate, latencyHint: 'interactive' });
   }
   if (audioCtx.state === 'suspended') await audioCtx.resume();
 
@@ -1177,7 +1177,7 @@ function startScrub(direction) {
 
   // Ensure audio context
   if (!audioCtx) {
-    audioCtx = new AudioContext({ sampleRate: sampleRate });
+    audioCtx = new AudioContext({ sampleRate: sampleRate, latencyHint: 'interactive' });
   }
   if (audioCtx.state === 'suspended') audioCtx.resume();
 
@@ -1425,7 +1425,7 @@ async function detectOutputDevices() {
 async function setOutputDevice() {
   const val = document.getElementById('output-select').value;
   if (val === 'bus' && !audioCtx) {
-    audioCtx = new AudioContext({ sampleRate: sampleRate });
+    audioCtx = new AudioContext({ sampleRate: sampleRate, latencyHint: 'interactive' });
     ensureOutputGain();
   }
   if (!audioCtx) return;
@@ -1653,7 +1653,7 @@ async function connectBusReceiver(sourceId) {
     if (audioCtx) { audioCtx.close(); audioCtx = null; inputGainNode = null; processorNode = null; silentGain = null; }
   }
   if (!audioCtx) {
-    audioCtx = new AudioContext({ sampleRate: sampleRate });
+    audioCtx = new AudioContext({ sampleRate: sampleRate, latencyHint: 'interactive' });
   }
   await initBusWorklets();
   const useSAB = src.sab && typeof SharedArrayBuffer !== 'undefined' && crossOriginIsolated;
@@ -1828,7 +1828,7 @@ async function loadAudioFile(e) {
   try {
     // Ensure we have an audio context for decoding
     if (!audioCtx) {
-      audioCtx = new AudioContext({ sampleRate: sampleRate });
+      audioCtx = new AudioContext({ sampleRate: sampleRate, latencyHint: 'interactive' });
     }
 
     const arrayBuf = await file.arrayBuffer();
