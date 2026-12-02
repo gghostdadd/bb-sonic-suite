@@ -1,0 +1,1217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>BB TRACKER v1.0</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: #0a0800;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+}
+
+#crt {
+  position: relative;
+  background: #0c0a02;
+  border: 1px solid #333333;
+  padding: 24px;
+  width: min-content;
+}
+
+#crt::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.06) 2px, rgba(0,0,0,0.06) 4px);
+  pointer-events: none;
+  z-index: 10;
+}
+
+#display {
+  font-family: 'Menlo','Consolas','Courier New', monospace;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #FFFFFF;
+  text-shadow: 0 0 8px rgba(255,255,255,0.35);
+  white-space: pre;
+  user-select: none;
+  outline: none;
+}
+
+#control-panel {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+}
+
+#control-panel .panel-row {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.btn {
+  font-family: 'Menlo','Consolas','Courier New', monospace;
+  font-size: 12px;
+  background: transparent;
+  color: #FFFFFF;
+  border: 1px solid #555555;
+  padding: 5px 10px;
+  cursor: pointer;
+  text-shadow: 0 0 8px rgba(255,255,255,0.35);
+  transition: background 0.15s, border-color 0.15s;
+  letter-spacing: 1px;
+}
+.btn:hover { background: rgba(255,255,255,0.08); border-color: #FFFFFF; }
+.btn:disabled { color: #333333; border-color: #222222; cursor: default; text-shadow: none; }
+.btn:disabled:hover { background: transparent; }
+
+.btn.active {
+  color: #00FF60;
+  border-color: #00FF60;
+  text-shadow: 0 0 12px rgba(0,255,96,0.5);
+}
+.btn.rec-active {
+  color: #FF3000;
+  border-color: #FF3000;
+  text-shadow: 0 0 12px rgba(255,48,0,0.5);
+  animation: pulse 1s ease-in-out infinite;
+}
+.btn.play-active {
+  color: #00FF60;
+  border-color: #00FF60;
+  text-shadow: 0 0 12px rgba(0,255,96,0.5);
+}
+
+.crt-select {
+  font-family: 'Menlo','Consolas','Courier New', monospace;
+  font-size: 11px;
+  background: #0c0a02;
+  color: #FFFFFF;
+  border: 1px solid #555555;
+  padding: 4px 6px;
+  text-shadow: 0 0 8px rgba(255,255,255,0.35);
+  cursor: pointer;
+  outline: none;
+}
+.crt-select:hover { border-color: #FFFFFF; }
+.crt-select option { background: #0c0a02; color: #FFFFFF; }
+
+.crt-input {
+  font-family: 'Menlo','Consolas','Courier New', monospace;
+  font-size: 11px;
+  background: #0c0a02;
+  color: #FFFFFF;
+  border: 1px solid #555555;
+  padding: 4px 4px;
+  text-shadow: 0 0 8px rgba(255,255,255,0.35);
+  outline: none;
+  -moz-appearance: textfield;
+}
+.crt-input:hover { border-color: #FFFFFF; }
+.crt-input::-webkit-outer-spin-button,
+.crt-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+.cur { background: #FFFFFF; color: #0c0a02; text-shadow: none; }
+
+@keyframes pulse { 50% { opacity: 0.6; } }
+@keyframes flicker { 0%, 100% { opacity: 1; } 93% { opacity: 0.92; } 94% { opacity: 1; } }
+#crt { animation: flicker 8s infinite; }
+</style>
+</head>
+<body>
+<div id="crt">
+  <pre id="display"></pre>
+  <div id="control-panel">
+    <div class="panel-row" style="flex-wrap:nowrap;">
+      <label style="font-family:monospace;font-size:11px;color:#FFF;text-shadow:0 0 8px rgba(255,255,255,0.35);letter-spacing:1px;">IN:</label>
+      <select id="midi-in-select" class="crt-select" style="max-width:120px;" onchange="switchInput()">
+        <option value="">── NONE ──</option>
+      </select>
+      <label style="font-family:monospace;font-size:11px;color:#FFF;text-shadow:0 0 8px rgba(255,255,255,0.35);letter-spacing:1px;">OUT:</label>
+      <select id="midi-out-select" class="crt-select" style="max-width:120px;" onchange="switchOutput()">
+        <option value="">── NONE ──</option>
+      </select>
+      <button class="btn" onclick="requestMidi()" style="padding:4px 6px;font-size:11px;">⟳</button>
+    </div>
+    <div class="panel-row">
+      <label style="font-family:monospace;font-size:11px;color:#FFF;text-shadow:0 0 8px rgba(255,255,255,0.35);letter-spacing:1px;">CH:</label>
+      <select id="midi-ch-select" class="crt-select" style="width:48px;"></select>
+      <label style="font-family:monospace;font-size:11px;color:#FFF;text-shadow:0 0 8px rgba(255,255,255,0.35);letter-spacing:1px;">BPM:</label>
+      <input type="number" id="bpm-input" class="crt-input" min="20" max="999" value="120" style="width:48px;text-align:right;" onchange="bpmChanged()">
+      <label style="font-family:monospace;font-size:11px;color:#FFF;text-shadow:0 0 8px rgba(255,255,255,0.35);letter-spacing:1px;">LEN:</label>
+      <select id="len-select" class="crt-select" style="width:48px;" onchange="lenChanged()"></select>
+      <label style="font-family:monospace;font-size:11px;color:#FFF;text-shadow:0 0 8px rgba(255,255,255,0.35);letter-spacing:1px;">SPD:</label>
+      <select id="spd-select" class="crt-select" style="width:48px;" onchange="spdChanged()"></select>
+    </div>
+    <div class="panel-row">
+      <button class="btn" id="btn-play" onclick="togglePlay()" style="width:72px;">► PLAY</button>
+      <button class="btn" id="btn-stop" onclick="stopPlayback()" style="width:72px;">■ STOP</button>
+      <button class="btn" id="btn-rec" onclick="toggleRec()" style="width:72px;">● REC</button>
+      <button class="btn" id="btn-loop" onclick="toggleLoop()" style="width:72px;">↻ LOOP</button>
+      <button class="btn" id="btn-edit" onclick="toggleEdit()" style="width:72px;">✎ EDIT</button>
+    </div>
+    <div class="panel-row">
+      <label style="font-family:monospace;font-size:11px;color:#FFF;text-shadow:0 0 8px rgba(255,255,255,0.35);letter-spacing:1px;">KEY:</label>
+      <select id="key-select" class="crt-select" style="width:42px;" onchange="scaleRoot=parseInt(this.value)">
+        <option value="0">C</option><option value="1">C#</option>
+        <option value="2">D</option><option value="3">D#</option>
+        <option value="4">E</option><option value="5">F</option>
+        <option value="6">F#</option><option value="7">G</option>
+        <option value="8">G#</option><option value="9">A</option>
+        <option value="10">A#</option><option value="11">B</option>
+      </select>
+      <label style="font-family:monospace;font-size:11px;color:#FFF;text-shadow:0 0 8px rgba(255,255,255,0.35);letter-spacing:1px;">SCALE:</label>
+      <select id="scale-select" class="crt-select" style="width:52px;" onchange="currentScale=this.value">
+        <option value="CHR">CHR</option>
+        <option value="MAJ">MAJ</option><option value="MIN">MIN</option>
+        <option value="DOR">DOR</option><option value="PHR">PHR</option>
+        <option value="LYD">LYD</option><option value="MIX">MIX</option>
+        <option value="LOC">LOC</option><option value="hMN">hMN</option>
+        <option value="mMN">mMN</option><option value="PNM">PNM</option>
+        <option value="PNm">PNm</option><option value="BLU">BLU</option>
+        <option value="WHL">WHL</option><option value="DIM">DIM</option>
+      </select>
+      <label style="font-family:monospace;font-size:11px;color:#FFF;text-shadow:0 0 8px rgba(255,255,255,0.35);letter-spacing:1px;">OCT:</label>
+      <select id="oct-select" class="crt-select" style="width:36px;" onchange="kbOctave=parseInt(this.value);render()">
+        <option value="0">0</option><option value="1">1</option>
+        <option value="2">2</option><option value="3">3</option>
+        <option value="4" selected>4</option><option value="5">5</option>
+        <option value="6">6</option><option value="7">7</option>
+        <option value="8">8</option>
+      </select>
+      <label style="font-family:monospace;font-size:11px;color:#FFF;text-shadow:0 0 8px rgba(255,255,255,0.35);letter-spacing:1px;">CC#:</label>
+      <input type="number" id="cc-num" class="crt-input" min="0" max="127" value="1" style="width:40px;text-align:right;">
+    </div>
+  </div>
+</div>
+
+<script>
+
+// ── CONSTANTS ─────────────────────────────────────
+const NOTE_NAMES = ['C-','C#','D-','D#','E-','F-','F#','G-','G#','A-','A#','B-'];
+const W = 44;
+let VISIBLE_ROWS = 64;
+
+const KB_OFFSETS = {
+  'a': 0, 'w': 1, 's': 2, 'e': 3, 'd': 4,
+  'f': 5, 't': 6, 'g': 7, 'y': 8, 'h': 9,
+  'u': 10, 'j': 11, 'k': 12, 'o': 13, 'l': 14,
+  'p': 15, ';': 16
+};
+
+const SPEEDS = [1, 2, 4, 8, 16];
+const SPEED_LABELS = ['1 (whole)', '1/2', '1/4', '1/8', '1/16'];
+
+// FX command definitions
+const FX_CMDS = {
+  'P': { name: 'PROB',     desc: '00=0% .. FF=100%'  },
+  'R': { name: 'RND PITCH',desc: '+/- xx semitones'   },
+  'L': { name: 'LENGTH',   desc: '01=short .. FF=full' },
+  'V': { name: 'RND VEL',  desc: '+/- xx range'       },
+  'O': { name: 'RND OCT',  desc: '+/- xx octaves'     },
+  'T': { name: 'RETRIG',   desc: 'xx subdivisions'    },
+  'A': { name: 'ARPEGGIO', desc: 'x=up1 y=up2 semi'  },
+  'C': { name: 'CC SEND',  desc: 'xx=value (0-127)'   },
+  'D': { name: 'DELAY',    desc: 'xx=ticks delay'     },
+  'G': { name: 'GLIDE',    desc: 'xx=speed to next'   },
+};
+const FX_ORDER = ['P','R','L','V','O','T','A','C','D','G'];
+
+// ── PATTERN DATA ──────────────────────────────────
+let patternLen = 16;
+let pattern = []; // array of { note: null|0-127|-1(off), vel: 100, fx1: '---', fx2: '---' }
+let cursorRow = 0;
+let cursorCol = 0; // 0=note, 1=vel, 2=fx1, 3=fx2
+let editDigit = 0; // for multi-digit hex entry
+let editMode = true;
+
+// Transport
+let playing = false;
+let recording = false;
+let loopEnabled = true;
+let playRow = 0;
+let bpm = 120;
+let speed = 4; // rows per beat (1/4 note default)
+let playTimer = null;
+let activePlayNotes = []; // { note, ch } for note-off on advance
+
+// MIDI
+let midiAccess = null;
+let currentInput = null;
+let currentOutput = null;
+let midiBus = null;
+try { midiBus = new BroadcastChannel('bb-midi-bus'); } catch(e) {}
+let midiChannel = 0; // 0-15
+let kbOctave = 4;
+let scaleRoot = 0; // 0=C .. 11=B
+let currentScale = 'CHR';
+
+const SCALES = {
+  'CHR': [0,1,2,3,4,5,6,7,8,9,10,11],
+  'MAJ': [0,2,4,5,7,9,11],
+  'MIN': [0,2,3,5,7,8,10],
+  'DOR': [0,2,3,5,7,9,10],
+  'PHR': [0,1,3,5,7,8,10],
+  'LYD': [0,2,4,6,7,9,11],
+  'MIX': [0,2,4,5,7,9,10],
+  'LOC': [0,1,3,5,6,8,10],
+  'hMN': [0,2,3,5,7,8,11],
+  'mMN': [0,2,3,5,7,9,11],
+  'PNM': [0,2,4,7,9],
+  'PNm': [0,3,5,7,10],
+  'BLU': [0,3,5,6,7,10],
+  'WHL': [0,2,4,6,8,10],
+  'DIM': [0,1,3,4,6,7,9,10],
+};
+
+function quantizeToScale(midiNote) {
+  if (currentScale === 'CHR') return midiNote;
+  const intervals = SCALES[currentScale];
+  const baseOct = Math.floor((midiNote - scaleRoot) / 12);
+  let best = midiNote;
+  let bestDist = 128;
+  for (let o = baseOct - 1; o <= baseOct + 1; o++) {
+    for (const iv of intervals) {
+      const candidate = scaleRoot + o * 12 + iv;
+      if (candidate < 0 || candidate > 127) continue;
+      const dist = Math.abs(midiNote - candidate);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = candidate;
+      }
+    }
+  }
+  return best;
+}
+
+// Clipboard
+let clipboard = null; // copied step
+
+// Undo
+let undoStack = [];
+const MAX_UNDO = 50;
+
+// ── INIT ──────────────────────────────────────────
+function initPattern() {
+  pattern = [];
+  for (let i = 0; i < patternLen; i++) {
+    pattern.push({ note: null, vel: 100, fx1: '---', fx2: '---' });
+  }
+}
+initPattern();
+
+// Channel select
+const chSel = document.getElementById('midi-ch-select');
+for (let i = 1; i <= 16; i++) {
+  const opt = document.createElement('option');
+  opt.value = i - 1;
+  opt.textContent = i;
+  chSel.appendChild(opt);
+}
+
+// Length select
+const lenSel = document.getElementById('len-select');
+[4, 8, 16, 32, 48, 64].forEach(n => {
+  const opt = document.createElement('option');
+  opt.value = n;
+  opt.textContent = n;
+  if (n === 16) opt.selected = true;
+  lenSel.appendChild(opt);
+});
+
+// Speed select
+const spdSel = document.getElementById('spd-select');
+SPEEDS.forEach((s, i) => {
+  const opt = document.createElement('option');
+  opt.value = s;
+  opt.textContent = SPEED_LABELS[i];
+  if (s === 4) opt.selected = true;
+  spdSel.appendChild(opt);
+});
+
+// ── DISPLAY HELPERS ───────────────────────────────
+function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function visLen(s) { return s.replace(/<[^>]*>/g, '').length; }
+function lpad(s) { return '║' + s + ' '.repeat(Math.max(0, W - visLen(s))) + '║'; }
+function center(s) { const vl = visLen(s); const l = Math.floor((W - vl) / 2); return '║' + ' '.repeat(l) + s + ' '.repeat(W - vl - l) + '║'; }
+function hBar(ch) { return '╠' + ch.repeat(W) + '╣'; }
+
+function noteName(midi) {
+  if (midi === null) return '···';
+  if (midi === -1) return '===';
+  const name = NOTE_NAMES[midi % 12];
+  const oct = Math.floor(midi / 12) - 1;
+  return name + oct;
+}
+
+function velStr(v) {
+  return v.toString(16).toUpperCase().padStart(2, '0');
+}
+
+function fxStr(fx) {
+  return fx || '---';
+}
+
+// ── RENDER ────────────────────────────────────────
+const elDisplay = document.getElementById('display');
+
+function render() {
+  const lines = [];
+  lines.push('╔' + '═'.repeat(W) + '╗');
+  lines.push(center('B B  T R A C K E R  v1.0'));
+  lines.push(hBar('═'));
+
+  // Status line
+  let status = '';
+  if (playing && recording) status = '●► REC+PLAY';
+  else if (playing) status = '►  PLAYING';
+  else if (recording) status = '●  ARMED';
+  else status = '■  STOPPED';
+
+  const loopTag = loopEnabled ? ' [LOOP]' : '';
+  const editTag = editMode ? ' [EDIT]' : '';
+  lines.push(lpad(' ' + status + loopTag + editTag));
+  lines.push(hBar('─'));
+
+  // Column headers
+  lines.push(lpad('  ##│NOTE│VEL│FX1│FX2'));
+  lines.push(lpad('  ──┼────┼───┼───┼───'));
+
+  // Show all rows — height matches pattern length
+  for (let i = 0; i < patternLen; i++) {
+    const step = pattern[i];
+    const isCursor = (i === cursorRow && editMode);
+    const isPlayhead = (i === playRow && playing);
+
+    const rowNum = String(i + 1).padStart(2, '0');
+    const note = noteName(step.note).padEnd(4);
+    const vel = (step.note !== null && step.note >= 0 ? velStr(step.vel) : '··').padEnd(3);
+    const f1 = fxStr(step.fx1).padEnd(3);
+    const f2 = fxStr(step.fx2).padEnd(3);
+    const cells = [note, vel, f1, f2];
+
+    // Row indicator
+    let indicator = '  ';
+    if (isPlayhead && isCursor) indicator = '►▌';
+    else if (isPlayhead) indicator = '► ';
+    else if (isCursor) indicator = ' ▌';
+    else if (i % speed === 0) indicator = '· ';
+
+    // Build row with cursor highlight span
+    let rowStr = indicator + rowNum;
+    for (let c = 0; c < 4; c++) {
+      rowStr += '│';
+      if (isCursor && c === cursorCol) {
+        rowStr += '<span class="cur">' + esc(cells[c]) + '</span>';
+      } else {
+        rowStr += esc(cells[c]);
+      }
+    }
+    lines.push(lpad(rowStr));
+  }
+
+  lines.push(hBar('─'));
+
+  // Info line
+  const octStr = 'OCT:' + kbOctave;
+  const bpmStr = 'BPM:' + bpm;
+  const lenStr = 'LEN:' + patternLen;
+  const posStr = 'ROW:' + (cursorRow + 1) + '/' + patternLen;
+  lines.push(lpad(' ' + octStr + '  ' + bpmStr + '  ' + lenStr + '  ' + posStr));
+
+  // Help lines (always two rows)
+  let helpLine1 = '';
+  let helpLine2 = '';
+  if (cursorCol >= 2) {
+    const curFx = cursorCol === 2 ? pattern[cursorRow].fx1 : pattern[cursorRow].fx2;
+    if (curFx && curFx !== '---') {
+      const cmd = curFx[0];
+      const def = FX_CMDS[cmd];
+      if (def) helpLine1 = def.name + ': ' + def.desc + '  [RET]cyc';
+    } else {
+      helpLine1 = 'P=prob R=rnd L=len V=vel O=oct';
+      helpLine2 = 'T=rtg A=arp C=cc D=dly G=gld';
+    }
+  } else if (cursorCol === 0) {
+    helpLine1 = 'Keys: A-K=notes  Z/X=oct  +=note off';
+  } else {
+    helpLine1 = 'VEL: type two hex digits (00-7F)';
+  }
+  lines.push(lpad(' ' + helpLine1));
+  lines.push(lpad(' ' + helpLine2));
+
+  lines.push('╚' + '═'.repeat(W) + '╝');
+
+  elDisplay.innerHTML = lines.join('\n');
+}
+
+// ── UNDO ──────────────────────────────────────────
+function pushUndo() {
+  undoStack.push(JSON.parse(JSON.stringify(pattern)));
+  if (undoStack.length > MAX_UNDO) undoStack.shift();
+}
+
+function undo() {
+  if (undoStack.length === 0) return;
+  pattern = undoStack.pop();
+  patternLen = pattern.length;
+  if (cursorRow >= patternLen) cursorRow = patternLen - 1;
+  render();
+}
+
+// ── STEP OPERATIONS ───────────────────────────────
+function clearStep(row) {
+  pushUndo();
+  pattern[row] = { note: null, vel: 100, fx1: '---', fx2: '---' };
+}
+
+function insertStep() {
+  if (patternLen >= 64) return;
+  pushUndo();
+  pattern.splice(cursorRow, 0, { note: null, vel: 100, fx1: '---', fx2: '---' });
+  patternLen = pattern.length;
+  lenSel.value = patternLen;
+}
+
+function deleteStep() {
+  if (patternLen <= 1) return;
+  pushUndo();
+  pattern.splice(cursorRow, 1);
+  patternLen = pattern.length;
+  if (cursorRow >= patternLen) cursorRow = patternLen - 1;
+  lenSel.value = patternLen;
+}
+
+function copyStep() {
+  clipboard = JSON.parse(JSON.stringify(pattern[cursorRow]));
+}
+
+function pasteStep() {
+  if (!clipboard) return;
+  pushUndo();
+  pattern[cursorRow] = JSON.parse(JSON.stringify(clipboard));
+}
+
+// ── NOTE ENTRY ────────────────────────────────────
+function enterNote(midi) {
+  pushUndo();
+  pattern[cursorRow].note = midi;
+  if (cursorCol === 0) advanceCursor();
+  render();
+}
+
+function enterNoteOff() {
+  pushUndo();
+  pattern[cursorRow].note = -1;
+  pattern[cursorRow].vel = 100;
+  if (cursorCol === 0) advanceCursor();
+  render();
+}
+
+function advanceCursor() {
+  if (editMode && !playing) {
+    cursorRow = (cursorRow + 1) % patternLen;
+  }
+}
+
+// ── FX ENTRY ──────────────────────────────────────
+function cycleFxType(row, col, direction) {
+  const fx = col === 2 ? pattern[row].fx1 : pattern[row].fx2;
+  const curType = (fx && fx !== '---') ? fx[0] : null;
+  const curIdx = curType ? FX_ORDER.indexOf(curType) : -1;
+  let nextIdx;
+  if (direction > 0) {
+    nextIdx = curIdx + 1;
+    if (nextIdx >= FX_ORDER.length) nextIdx = -1; // wrap to ---
+  } else {
+    nextIdx = curIdx - 1;
+    if (nextIdx < -1) nextIdx = FX_ORDER.length - 1;
+  }
+  pushUndo();
+  if (nextIdx < 0) {
+    if (col === 2) pattern[row].fx1 = '---';
+    else pattern[row].fx2 = '---';
+  } else {
+    const newType = FX_ORDER[nextIdx];
+    const oldVal = (fx && fx !== '---') ? fx.slice(1) : '00';
+    if (col === 2) pattern[row].fx1 = newType + oldVal;
+    else pattern[row].fx2 = newType + oldVal;
+  }
+  render();
+}
+
+function fxValueDigit(row, col, hexChar) {
+  const fx = col === 2 ? pattern[row].fx1 : pattern[row].fx2;
+  if (!fx || fx === '---') return;
+  pushUndo();
+  const type = fx[0];
+  const oldVal = fx.slice(1);
+  // Shift left and append new digit: "80" + "5" → "05"
+  const newVal = (oldVal[1] + hexChar).toUpperCase();
+  if (col === 2) pattern[row].fx1 = type + newVal;
+  else pattern[row].fx2 = type + newVal;
+  render();
+}
+
+// ── NUDGE HELPERS ────────────────────────────────
+function nudgeNote(delta) {
+  const step = pattern[cursorRow];
+  if (step.note === null || step.note < 0) return;
+  pushUndo();
+  step.note = Math.max(0, Math.min(127, step.note + delta));
+  render();
+}
+
+function nudgeVel(delta) {
+  const step = pattern[cursorRow];
+  if (step.note === null) return;
+  pushUndo();
+  step.vel = Math.max(0, Math.min(127, step.vel + delta));
+  render();
+}
+
+function nudgeFxVal(col, delta) {
+  const fx = col === 2 ? pattern[cursorRow].fx1 : pattern[cursorRow].fx2;
+  if (!fx || fx === '---') return;
+  pushUndo();
+  const type = fx[0];
+  const oldVal = parseInt(fx.slice(1), 16);
+  const newVal = Math.max(0, Math.min(255, oldVal + delta));
+  const hex = newVal.toString(16).toUpperCase().padStart(2, '0');
+  if (col === 2) pattern[cursorRow].fx1 = type + hex;
+  else pattern[cursorRow].fx2 = type + hex;
+  render();
+}
+
+function setFxType(row, col, type) {
+  const fx = col === 2 ? pattern[row].fx1 : pattern[row].fx2;
+  const oldVal = (fx && fx !== '---') ? fx.slice(1) : '00';
+  pushUndo();
+  if (col === 2) pattern[row].fx1 = type + oldVal;
+  else pattern[row].fx2 = type + oldVal;
+  render();
+}
+
+// ── VEL ENTRY ─────────────────────────────────────
+let velEntryBuffer = '';
+
+function startVelEntry(hexChar) {
+  velEntryBuffer = hexChar.toUpperCase();
+  editDigit = 1;
+}
+
+function velDigitEntry(hexChar) {
+  velEntryBuffer += hexChar.toUpperCase();
+  editDigit++;
+  if (editDigit >= 2) {
+    pushUndo();
+    pattern[cursorRow].vel = Math.min(127, parseInt(velEntryBuffer, 16));
+    velEntryBuffer = '';
+    editDigit = 0;
+    advanceCursor();
+  }
+  render();
+}
+
+// ── PLAYBACK ENGINE ───────────────────────────────
+function getStepMs() {
+  return (60000 / bpm) / (speed / 4);
+}
+
+function allNotesOff() {
+  for (const an of activePlayNotes) {
+    sendMidiOut([0x80 | midiChannel, an.note, 0]);
+  }
+  activePlayNotes = [];
+}
+
+function playStep() {
+  if (!playing) return;
+
+  allNotesOff();
+
+  const step = pattern[playRow];
+  if (step.note !== null && step.note >= 0) {
+    // Evaluate algorithmic FX
+    let note = step.note;
+    let vel = step.vel;
+    let gate = getStepMs() * 0.9; // default gate: 90% of step
+    let shouldPlay = true;
+    let retrigCount = 0;
+    let arpNotes = null;
+    let ccSend = null;
+    let delayTicks = 0;
+    let glideSpeed = 0;
+
+    [step.fx1, step.fx2].forEach(fx => {
+      if (!fx || fx === '---') return;
+      const cmd = fx[0];
+      const val = parseInt(fx.slice(1), 16);
+      if (isNaN(val)) return;
+
+      switch (cmd) {
+        case 'P': // probability
+          if (Math.random() * 255 > val) shouldPlay = false;
+          break;
+        case 'R': // random pitch +/- semitones
+          if (val > 0) note += Math.floor(Math.random() * (val * 2 + 1)) - val;
+          note = Math.max(0, Math.min(127, note));
+          break;
+        case 'V': // random velocity
+          if (val > 0) vel += Math.floor(Math.random() * (val * 2 + 1)) - val;
+          vel = Math.max(1, Math.min(127, vel));
+          break;
+        case 'O': // random octave shift
+          if (val > 0) {
+            const shift = (Math.floor(Math.random() * (val * 2 + 1)) - val) * 12;
+            note = Math.max(0, Math.min(127, note + shift));
+          }
+          break;
+        case 'L': // note length (gate)
+          gate = (val / 255) * getStepMs() * 4;
+          break;
+        case 'T': // retrigger
+          retrigCount = val;
+          break;
+        case 'A': // arpeggio
+          arpNotes = [0, (val >> 4) & 0xF, val & 0xF];
+          break;
+        case 'C': // CC send
+          ccSend = val;
+          break;
+        case 'D': // delay (offset in ticks)
+          delayTicks = val;
+          break;
+        case 'G': // glide
+          glideSpeed = val;
+          break;
+      }
+    });
+
+    // Apply scale quantization after all FX
+    note = quantizeToScale(note);
+
+    if (shouldPlay) {
+      if (ccSend !== null) {
+        const ccNum = parseInt(document.getElementById('cc-num').value) || 1;
+        sendMidiOut([0xB0 | midiChannel, ccNum, Math.min(127, ccSend)]);
+      }
+
+      if (retrigCount > 1) {
+        // Retrigger: subdivide the step
+        const subMs = getStepMs() / retrigCount;
+        for (let r = 0; r < retrigCount; r++) {
+          setTimeout(() => {
+            if (!playing) return;
+            sendMidiOut([0x90 | midiChannel, note, vel]);
+            activePlayNotes.push({ note });
+            setTimeout(() => {
+              sendMidiOut([0x80 | midiChannel, note, 0]);
+              activePlayNotes = activePlayNotes.filter(n => n.note !== note);
+            }, subMs * 0.8);
+          }, r * subMs);
+        }
+      } else if (arpNotes) {
+        // Arpeggio: cycle through intervals within the step
+        const subMs = getStepMs() / arpNotes.length;
+        arpNotes.forEach((interval, i) => {
+          setTimeout(() => {
+            if (!playing) return;
+            const arpNote = quantizeToScale(Math.min(127, Math.max(0, note + interval)));
+            sendMidiOut([0x90 | midiChannel, arpNote, vel]);
+            activePlayNotes.push({ note: arpNote });
+            setTimeout(() => {
+              sendMidiOut([0x80 | midiChannel, arpNote, 0]);
+              activePlayNotes = activePlayNotes.filter(n => n.note !== arpNote);
+            }, subMs * 0.8);
+          }, i * subMs);
+        });
+      } else if (delayTicks > 0) {
+        // Delayed note
+        const delayMs = delayTicks * (getStepMs() / 16);
+        setTimeout(() => {
+          if (!playing) return;
+          sendMidiOut([0x90 | midiChannel, note, vel]);
+          activePlayNotes.push({ note });
+          setTimeout(() => {
+            sendMidiOut([0x80 | midiChannel, note, 0]);
+            activePlayNotes = activePlayNotes.filter(n => n.note !== note);
+          }, Math.max(10, gate - delayMs));
+        }, delayMs);
+      } else {
+        // Normal note
+        sendMidiOut([0x90 | midiChannel, note, vel]);
+        activePlayNotes.push({ note });
+        setTimeout(() => {
+          sendMidiOut([0x80 | midiChannel, note, 0]);
+          activePlayNotes = activePlayNotes.filter(n => n.note !== note);
+        }, gate);
+      }
+    }
+  } else if (step.note === -1) {
+    // Note-off row: handled by allNotesOff already
+  }
+
+  render();
+
+  // Advance
+  playRow++;
+  if (playRow >= patternLen) {
+    if (loopEnabled) {
+      playRow = 0;
+    } else {
+      stopPlayback();
+      return;
+    }
+  }
+
+  playTimer = setTimeout(playStep, getStepMs());
+}
+
+function startPlayback() {
+  playing = true;
+  if (!recording) playRow = cursorRow;
+  playStep();
+  updateButtons();
+}
+
+function stopPlayback() {
+  playing = false;
+  recording = false;
+  allNotesOff();
+  if (playTimer) { clearTimeout(playTimer); playTimer = null; }
+  updateButtons();
+  render();
+}
+
+function togglePlay() {
+  if (playing) {
+    stopPlayback();
+  } else {
+    startPlayback();
+  }
+}
+
+function toggleRec() {
+  recording = !recording;
+  if (recording && !playing) {
+    // Arm recording — will record on play
+  }
+  updateButtons();
+  render();
+}
+
+function toggleLoop() {
+  loopEnabled = !loopEnabled;
+  updateButtons();
+  render();
+}
+
+function toggleEdit() {
+  editMode = !editMode;
+  updateButtons();
+  render();
+}
+
+function updateButtons() {
+  document.getElementById('btn-play').className = 'btn' + (playing ? ' play-active' : '');
+  document.getElementById('btn-rec').className = 'btn' + (recording ? ' rec-active' : '');
+  document.getElementById('btn-loop').className = 'btn' + (loopEnabled ? ' active' : '');
+  document.getElementById('btn-edit').className = 'btn' + (editMode ? ' active' : '');
+}
+
+// ── MIDI I/O ──────────────────────────────────────
+function sendMidiOut(data) {
+  if (currentOutput) {
+    try { currentOutput.send(data); } catch(e) {}
+  }
+  if (midiBus && document.getElementById('midi-out-select').value === '__bb_bus__') {
+    midiBus.postMessage(Array.from(data));
+  }
+}
+
+async function requestMidi() {
+  try {
+    midiAccess = await navigator.requestMIDIAccess({ sysex: false });
+    midiAccess.onstatechange = () => populateDevices();
+  } catch(e) {
+    console.warn('MIDI not available:', e);
+  }
+  populateDevices();
+}
+
+function populateDevices() {
+  const inSel = document.getElementById('midi-in-select');
+  const outSel = document.getElementById('midi-out-select');
+  const savedIn = inSel.value;
+  const savedOut = outSel.value;
+
+  inSel.innerHTML = '<option value="">── NONE ──</option>';
+  if (midiBus) inSel.innerHTML += '<option value="__bb_bus__">BB BUS</option>';
+  if (midiAccess) {
+    for (const input of midiAccess.inputs.values()) {
+      const opt = document.createElement('option');
+      opt.value = input.id;
+      opt.textContent = input.name;
+      inSel.appendChild(opt);
+    }
+  }
+  if (savedIn) inSel.value = savedIn;
+
+  outSel.innerHTML = '<option value="">── NONE ──</option>';
+  if (midiBus) outSel.innerHTML += '<option value="__bb_bus__">BB BUS</option>';
+  if (midiAccess) {
+    for (const output of midiAccess.outputs.values()) {
+      const opt = document.createElement('option');
+      opt.value = output.id;
+      opt.textContent = output.name;
+      outSel.appendChild(opt);
+    }
+  }
+  if (savedOut) outSel.value = savedOut;
+}
+
+function switchInput() {
+  if (currentInput) currentInput.onmidimessage = null;
+  currentInput = null;
+  if (midiBus) midiBus.onmessage = null;
+
+  const id = document.getElementById('midi-in-select').value;
+  if (id === '__bb_bus__' && midiBus) {
+    midiBus.onmessage = (e) => onMidiMessage({ data: new Uint8Array(e.data) });
+    return;
+  }
+  if (!id || !midiAccess) return;
+  for (const input of midiAccess.inputs.values()) {
+    if (input.id === id) {
+      currentInput = input;
+      input.onmidimessage = onMidiMessage;
+      break;
+    }
+  }
+}
+
+function switchOutput() {
+  currentOutput = null;
+  const id = document.getElementById('midi-out-select').value;
+  if (id === '__bb_bus__') return;
+  if (!id || !midiAccess) return;
+  for (const output of midiAccess.outputs.values()) {
+    if (output.id === id) {
+      currentOutput = output;
+      break;
+    }
+  }
+}
+
+function onMidiMessage(e) {
+  const data = e.data;
+  const status = data[0] & 0xF0;
+
+  if (status === 0x90 && data[2] > 0) {
+    // Note on
+    if (editMode && !playing) {
+      enterNote(data[1]);
+    } else if (recording && playing) {
+      pushUndo();
+      pattern[playRow].note = data[1];
+      pattern[playRow].vel = data[2];
+    }
+    // Thru
+    sendMidiOut(data);
+  } else if (status === 0x80 || (status === 0x90 && data[2] === 0)) {
+    sendMidiOut(data);
+  } else if (status === 0xB0) {
+    // CC — record if in edit mode
+    if (editMode && cursorCol >= 2) {
+      pushUndo();
+      const ccVal = Math.min(127, data[2]).toString(16).toUpperCase().padStart(2, '0');
+      const fxStr = 'C' + ccVal;
+      if (cursorCol === 2) pattern[cursorRow].fx1 = fxStr;
+      else pattern[cursorRow].fx2 = fxStr;
+      advanceCursor();
+      render();
+    }
+    sendMidiOut(data);
+  }
+}
+
+// ── KEYBOARD HANDLER ──────────────────────────────
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
+
+  const key = e.key;
+  const keyLower = key.toLowerCase();
+
+  // Transport shortcuts
+  if (key === ' ') {
+    e.preventDefault();
+    togglePlay();
+    return;
+  }
+  if (key === 'Escape') {
+    e.preventDefault();
+    stopPlayback();
+    fxEntryBuffer = '';
+    fxEntryCol = -1;
+    editDigit = 0;
+    velEntryBuffer = '';
+    return;
+  }
+  if (e.ctrlKey || e.metaKey) {
+    if (keyLower === 'z') { e.preventDefault(); undo(); return; }
+    if (keyLower === 'c') { e.preventDefault(); copyStep(); return; }
+    if (keyLower === 'v') { e.preventDefault(); pasteStep(); render(); return; }
+    return;
+  }
+
+  if (key === 'Tab') {
+    e.preventDefault();
+    toggleEdit();
+    return;
+  }
+
+  if (!editMode) {
+    if (keyLower === 'l') {
+      e.preventDefault();
+      toggleLoop();
+      return;
+    }
+    return;
+  }
+
+  // Vel entry mode — waiting for second hex digit
+  if (velEntryBuffer.length === 1 && cursorCol === 1) {
+    if ('0123456789abcdef'.includes(keyLower)) {
+      e.preventDefault();
+      velDigitEntry(keyLower);
+      return;
+    }
+    velEntryBuffer = '';
+    editDigit = 0;
+  }
+
+  // Shift+Arrow — nudge values
+  if (e.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown' || key === 'ArrowLeft' || key === 'ArrowRight')) {
+    e.preventDefault();
+    if (cursorCol === 0) {
+      if (key === 'ArrowRight') nudgeNote(1);
+      else if (key === 'ArrowLeft') nudgeNote(-1);
+      else if (key === 'ArrowUp') nudgeNote(12);
+      else if (key === 'ArrowDown') nudgeNote(-12);
+    } else if (cursorCol === 1) {
+      if (key === 'ArrowRight') nudgeVel(1);
+      else if (key === 'ArrowLeft') nudgeVel(-1);
+      else if (key === 'ArrowUp') nudgeVel(10);
+      else if (key === 'ArrowDown') nudgeVel(-10);
+    } else {
+      if (key === 'ArrowRight') nudgeFxVal(cursorCol, 1);
+      else if (key === 'ArrowLeft') nudgeFxVal(cursorCol, -1);
+      else if (key === 'ArrowUp') nudgeFxVal(cursorCol, 16);
+      else if (key === 'ArrowDown') nudgeFxVal(cursorCol, -16);
+    }
+    return;
+  }
+
+  // Navigation
+  if (key === 'ArrowUp') {
+    e.preventDefault();
+    cursorRow = (cursorRow - 1 + patternLen) % patternLen;
+    render();
+    return;
+  }
+  if (key === 'ArrowDown') {
+    e.preventDefault();
+    cursorRow = (cursorRow + 1) % patternLen;
+    render();
+    return;
+  }
+  if (key === 'ArrowLeft') {
+    e.preventDefault();
+    cursorCol = Math.max(0, cursorCol - 1);
+    render();
+    return;
+  }
+  if (key === 'ArrowRight') {
+    e.preventDefault();
+    cursorCol = Math.min(3, cursorCol + 1);
+    render();
+    return;
+  }
+  if (key === 'PageUp') {
+    e.preventDefault();
+    cursorRow = Math.max(0, cursorRow - 8);
+    render();
+    return;
+  }
+  if (key === 'PageDown') {
+    e.preventDefault();
+    cursorRow = Math.min(patternLen - 1, cursorRow + 8);
+    render();
+    return;
+  }
+  if (key === 'Home') {
+    e.preventDefault();
+    cursorRow = 0;
+    render();
+    return;
+  }
+  if (key === 'End') {
+    e.preventDefault();
+    cursorRow = patternLen - 1;
+    render();
+    return;
+  }
+
+  // Delete / Backspace
+  if (key === 'Delete' || key === 'Backspace') {
+    e.preventDefault();
+    pushUndo();
+    switch (cursorCol) {
+      case 0: pattern[cursorRow].note = null; pattern[cursorRow].vel = 100; break;
+      case 1: pattern[cursorRow].vel = 100; break;
+      case 2: pattern[cursorRow].fx1 = '---'; break;
+      case 3: pattern[cursorRow].fx2 = '---'; break;
+    }
+    render();
+    return;
+  }
+
+  // Enter — cycle FX type when on FX columns
+  if (key === 'Enter') {
+    e.preventDefault();
+    if (cursorCol >= 2) {
+      cycleFxType(cursorRow, cursorCol, 1);
+    }
+    return;
+  }
+
+  // Insert note-off
+  if (key === '=' || key === '+') {
+    e.preventDefault();
+    if (cursorCol === 0) enterNoteOff();
+    return;
+  }
+
+  // Note column: keyboard piano entry
+  if (cursorCol === 0) {
+    // Octave shift
+    if (keyLower === 'z') {
+      e.preventDefault();
+      kbOctDown();
+      return;
+    }
+    if (keyLower === 'x') {
+      e.preventDefault();
+      kbOctUp();
+      return;
+    }
+
+    const offset = KB_OFFSETS[keyLower];
+    if (offset !== undefined) {
+      e.preventDefault();
+      const midi = Math.min(127, Math.max(0, (kbOctave + 1) * 12 + offset));
+      enterNote(midi);
+      // Play through
+      sendMidiOut([0x90 | midiChannel, midi, 100]);
+      setTimeout(() => sendMidiOut([0x80 | midiChannel, midi, 0]), 150);
+      return;
+    }
+  }
+
+  // Vel column: hex entry
+  if (cursorCol === 1) {
+    if ('0123456789abcdef'.includes(keyLower)) {
+      e.preventDefault();
+      startVelEntry(keyLower);
+      return;
+    }
+  }
+
+  // FX columns: letter sets type, digits edit value
+  if (cursorCol >= 2) {
+    const fxLetter = keyLower.toUpperCase();
+    if (FX_CMDS[fxLetter]) {
+      e.preventDefault();
+      setFxType(cursorRow, cursorCol, fxLetter);
+      return;
+    }
+    if ('0123456789'.includes(keyLower) || 'bef'.includes(keyLower)) {
+      e.preventDefault();
+      fxValueDigit(cursorRow, cursorCol, keyLower);
+      return;
+    }
+  }
+});
+
+// ── OCTAVE ────────────────────────────────────────
+function syncOctUI() {
+  document.getElementById('oct-select').value = kbOctave;
+  render();
+}
+function kbOctDown() {
+  if (kbOctave > 0) kbOctave--;
+  syncOctUI();
+}
+function kbOctUp() {
+  if (kbOctave < 8) kbOctave++;
+  syncOctUI();
+}
+
+// ── CONTROLS ──────────────────────────────────────
+function bpmChanged() {
+  const v = parseInt(document.getElementById('bpm-input').value);
+  if (v >= 20 && v <= 999) bpm = v;
+}
+
+function lenChanged() {
+  const newLen = parseInt(document.getElementById('len-select').value);
+  pushUndo();
+  if (newLen > patternLen) {
+    while (pattern.length < newLen) {
+      pattern.push({ note: null, vel: 100, fx1: '---', fx2: '---' });
+    }
+  } else {
+    pattern.length = newLen;
+  }
+  patternLen = newLen;
+  if (cursorRow >= patternLen) cursorRow = patternLen - 1;
+  if (playRow >= patternLen) playRow = 0;
+  render();
+}
+
+function spdChanged() {
+  speed = parseInt(document.getElementById('spd-select').value);
+  render();
+}
+
+// ── INIT ──────────────────────────────────────────
+requestMidi();
+updateButtons();
+
+// Render loop
+function animLoop() {
+  render();
+  requestAnimationFrame(animLoop);
+}
+animLoop();
+
+// Focus display for keyboard input
+document.getElementById('display').tabIndex = 0;
+document.getElementById('display').focus();
+
+</script>
+</body>
+</html>

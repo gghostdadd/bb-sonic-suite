@@ -1240,23 +1240,27 @@ function onMidiMessage(e) {
 }
 
 let midiAccess = null;
+let midiBus = null;
+try { midiBus = new BroadcastChannel('bb-midi-bus'); } catch(e) {}
+
 async function detectMidi() {
   try {
     midiAccess = await navigator.requestMIDIAccess();
     midiConnected = true;
     errorMsg = '';
-    populateDevices();
     midiAccess.onstatechange = populateDevices;
   } catch (err) {
     errorMsg = '?ERR: MIDI ACCESS DENIED';
     midiConnected = false;
   }
+  populateDevices();
 }
 
 function populateDevices() {
   const sel = document.getElementById('midi-select');
   const prev = sel.value;
   sel.innerHTML = '<option value="">— NONE —</option>';
+  if (midiBus) sel.innerHTML += '<option value="__bb_bus__">BB BUS</option>';
   if (midiAccess) {
     for (const input of midiAccess.inputs.values()) {
       const opt = document.createElement('option');
@@ -1278,12 +1282,21 @@ function populateDevices() {
 }
 
 function connectInput() {
-  if (!midiAccess) return;
-  for (const input of midiAccess.inputs.values()) {
-    input.onmidimessage = null;
+  if (midiAccess) {
+    for (const input of midiAccess.inputs.values()) {
+      input.onmidimessage = null;
+    }
   }
+  if (midiBus) midiBus.onmessage = null;
+
   selectedInputId = document.getElementById('midi-select').value;
   if (!selectedInputId) return;
+
+  if (selectedInputId === '__bb_bus__' && midiBus) {
+    midiBus.onmessage = (e) => onMidiMessage({ data: new Uint8Array(e.data) });
+    return;
+  }
+  if (!midiAccess) return;
   const input = midiAccess.inputs.get(selectedInputId);
   if (input) input.onmidimessage = onMidiMessage;
 }

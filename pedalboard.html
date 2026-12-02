@@ -779,7 +779,8 @@ const PEDAL_TYPES = {
   ph1:  { name: 'PHASER',   fullName: 'PH-1',   create: () => createPH1() },
   bf2:  { name: 'FLANGER',  fullName: 'BF-2',   create: () => createBF2() },
   dd3:  { name: 'DELAY',    fullName: 'DD-3',   create: () => createDD3() },
-  rv2:  { name: 'REVERB',   fullName: 'RV-2',   create: () => createRV2() }
+  rv2:  { name: 'REVERB',   fullName: 'RV-2',   create: () => createRV2() },
+  cv1:  { name: 'CLOUD',    fullName: 'CV-1',   create: () => createCV1() }
 };
 const KEY_MAP = { a:0, w:1, s:2, e:3, d:4, f:5, t:6, g:7, y:8, h:9, u:10, j:11, k:12 };
 let keyOctave = 4;
@@ -1809,6 +1810,7 @@ function createDD3() {
 function createRV2() {
   ensureAudio();
   const id = 'pedal_' + (pedalIdCounter++);
+  const sr = actx.sampleRate;
 
   const input = actx.createGain();
   input.gain.value = 1;
@@ -1829,90 +1831,134 @@ function createRV2() {
   preEQ.gain.value = 0;
   input.connect(preEQ);
 
-  // Schroeder reverb: 4 parallel comb filters → 3 series delay-line allpass
+  // FDN reverb via ScriptProcessorNode
   const MODES = {
-    0: { name: 'ROOM',  delays: [0.0297, 0.0371, 0.0411, 0.0437], ap: [0.0050, 0.0068, 0.0040], decay: 0.55, lpf: 6000 },
-    1: { name: 'HALL1', delays: [0.0433, 0.0517, 0.0587, 0.0631], ap: [0.0120, 0.0170, 0.0095], decay: 0.70, lpf: 5000 },
-    2: { name: 'HALL2', delays: [0.0617, 0.0733, 0.0813, 0.0891], ap: [0.0150, 0.0210, 0.0127], decay: 0.80, lpf: 4500 },
-    3: { name: 'PLATE', delays: [0.0227, 0.0293, 0.0347, 0.0401], ap: [0.0013, 0.0023, 0.0017], decay: 0.65, lpf: 7000 },
-    4: { name: 'GATE',  delays: [0.0193, 0.0233, 0.0291, 0.0317], ap: [0.0040, 0.0057, 0.0033], decay: 0.25, lpf: 3000 },
-    5: { name: 'P.DLY', delays: [0.0373, 0.0473, 0.0537, 0.0617], ap: [0.0090, 0.0130, 0.0073], decay: 0.60, lpf: 5500 }
+    0: { name: 'ROOM',  decay: 0.55, dampFreq: 5000, delays: [0.0297, 0.0419, 0.0537, 0.0671], predelay: 0.005, gate: false },
+    1: { name: 'HALL1', decay: 0.68, dampFreq: 3800, delays: [0.0437, 0.0593, 0.0787, 0.0981], predelay: 0.015, gate: false },
+    2: { name: 'HALL2', decay: 0.78, dampFreq: 2800, delays: [0.0611, 0.0823, 0.1073, 0.1341], predelay: 0.025, gate: false },
+    3: { name: 'PLATE', decay: 0.62, dampFreq: 7000, delays: [0.0199, 0.0277, 0.0353, 0.0461], predelay: 0.002, gate: false },
+    4: { name: 'GATE',  decay: 0.75, dampFreq: 3500, delays: [0.0251, 0.0347, 0.0453, 0.0571], predelay: 0.003, gate: true },
+    5: { name: 'P.DLY', decay: 0.60, dampFreq: 4500, delays: [0.0397, 0.0547, 0.0719, 0.0893], predelay: 0.080, gate: false }
   };
 
   let currentMode = 0;
 
-  // Comb filters (delay + feedback + damping LPF)
-  const combs = [];
-  const combFBs = [];
-  const combMixer = actx.createGain();
-  combMixer.gain.value = 0.25;
+  // FDN state
+  const maxLen = Math.round(0.5 * sr);
 
-  for (let i = 0; i < 4; i++) {
-    const d = actx.createDelay(0.1);
-    d.delayTime.value = MODES[0].delays[i];
-    const fb = actx.createGain();
-    fb.gain.value = MODES[0].decay;
-    const lpf = actx.createBiquadFilter();
-    lpf.type = 'lowpass';
-    lpf.frequency.value = MODES[0].lpf;
-    lpf.Q.value = 0.1;
-    preEQ.connect(d);
-    d.connect(lpf);
-    lpf.connect(fb);
-    fb.connect(d);
-    lpf.connect(combMixer);
-    combs.push(d);
-    combFBs.push({ fb, lpf });
+  // Input diffusion: 4 series allpasses with longer lengths for thorough smearing
+  const inApLens = [
+    Math.round(0.0047 * sr), Math.round(0.0083 * sr),
+    Math.round(0.0120 * sr), Math.round(0.0171 * sr)
+  ];
+  const inAp = inApLens.map(len => ({ buf: new Float32Array(len), idx: 0, len }));
+  const inApCoeff = 0.65;
+
+  // Feedback-path diffusion: one allpass per delay line to smear echoes
+  const fbApLens = [
+    Math.round(0.0053 * sr), Math.round(0.0079 * sr),
+    Math.round(0.0107 * sr), Math.round(0.0139 * sr)
+  ];
+  const fbAp = fbApLens.map(len => ({ buf: new Float32Array(len), idx: 0, len }));
+  const fbApCoeff = 0.6;
+
+  const dl = [new Float32Array(maxLen), new Float32Array(maxLen), new Float32Array(maxLen), new Float32Array(maxLen)];
+  const dlIdx = [0, 0, 0, 0];
+  let dlLens = [Math.round(0.0297*sr), Math.round(0.0419*sr), Math.round(0.0537*sr), Math.round(0.0671*sr)];
+  const dampState = [0, 0, 0, 0];
+  let dampCoeff = 1 - Math.exp(-2 * Math.PI * 5000 / sr);
+  let decay = 0.55;
+  const pdMax = Math.round(0.15 * sr);
+  const pdBuf = new Float32Array(pdMax);
+  let pdLen = Math.round(0.005 * sr);
+  let pdIdx = 0;
+  let gateMode = false;
+  let gateEnv = 1.0;
+  const gateDecay = 0.9999;
+
+  function processAllpass(ap, x, coeff) {
+    const delayed = ap.buf[ap.idx];
+    const v = x + delayed * coeff;
+    ap.buf[ap.idx] = v;
+    ap.idx = (ap.idx + 1) % ap.len;
+    return delayed - v * coeff;
   }
 
-  // Delay-line allpass diffusers (proper Schroeder allpass: delay + feedforward/feedback)
-  function makeAllpass(time, coeff) {
-    const apIn = actx.createGain();
-    const apOut = actx.createGain();
-    const delay = actx.createDelay(0.1);
-    delay.delayTime.value = time;
-    const fbGain = actx.createGain();
-    fbGain.gain.value = -coeff;
-    const ffGain = actx.createGain();
-    ffGain.gain.value = coeff;
-    // input → delay → apOut
-    apIn.connect(delay);
-    delay.connect(apOut);
-    // feedback: delay → fbGain → delay (via apIn sum point)
-    delay.connect(fbGain);
-    fbGain.connect(apIn);
-    // feedforward: input → ffGain → apOut
-    apIn.connect(ffGain);
-    ffGain.connect(apOut);
-    return { input: apIn, output: apOut, delay, fbGain, ffGain };
-  }
+  const fdnNode = actx.createScriptProcessor(1024, 1, 2);
+  fdnNode.onaudioprocess = function(e) {
+    const inp = e.inputBuffer.getChannelData(0);
+    const outL = e.outputBuffer.getChannelData(0);
+    const outR = e.outputBuffer.getChannelData(1);
 
-  const ap1 = makeAllpass(MODES[0].ap[0], 0.7);
-  const ap2 = makeAllpass(MODES[0].ap[1], 0.7);
-  const ap3 = makeAllpass(MODES[0].ap[2], 0.7);
+    for (let s = 0; s < inp.length; s++) {
+      // Predelay
+      pdBuf[pdIdx] = inp[s];
+      let x = pdBuf[(pdIdx - pdLen + pdMax) % pdMax];
+      pdIdx = (pdIdx + 1) % pdMax;
+
+      // Input diffusion: 4 series allpasses
+      for (let a = 0; a < 4; a++) x = processAllpass(inAp[a], x, inApCoeff);
+
+      // Read from delay lines
+      const r = [
+        dl[0][(dlIdx[0] - dlLens[0] + maxLen) % maxLen],
+        dl[1][(dlIdx[1] - dlLens[1] + maxLen) % maxLen],
+        dl[2][(dlIdx[2] - dlLens[2] + maxLen) % maxLen],
+        dl[3][(dlIdx[3] - dlLens[3] + maxLen) % maxLen]
+      ];
+
+      // Damping LPF on each line
+      for (let i = 0; i < 4; i++) dampState[i] += dampCoeff * (r[i] - dampState[i]);
+
+      // Feedback-path diffusion: allpass on each line to smear echoes
+      const d = [
+        processAllpass(fbAp[0], dampState[0], fbApCoeff),
+        processAllpass(fbAp[1], dampState[1], fbApCoeff),
+        processAllpass(fbAp[2], dampState[2], fbApCoeff),
+        processAllpass(fbAp[3], dampState[3], fbApCoeff)
+      ];
+
+      // Hadamard mixing matrix (4x4, scaled by 0.5)
+      const h0 = 0.5 * (d[0] + d[1] + d[2] + d[3]);
+      const h1 = 0.5 * (d[0] - d[1] + d[2] - d[3]);
+      const h2 = 0.5 * (d[0] + d[1] - d[2] - d[3]);
+      const h3 = 0.5 * (d[0] - d[1] - d[2] + d[3]);
+
+      // Write back: input + feedback
+      const fb = gateMode ? decay * gateEnv : decay;
+      dl[0][dlIdx[0]] = x * 0.5 + h0 * fb;
+      dl[1][dlIdx[1]] = x * 0.5 + h1 * fb;
+      dl[2][dlIdx[2]] = x * 0.5 + h2 * fb;
+      dl[3][dlIdx[3]] = x * 0.5 + h3 * fb;
+
+      dlIdx[0] = (dlIdx[0] + 1) % maxLen;
+      dlIdx[1] = (dlIdx[1] + 1) % maxLen;
+      dlIdx[2] = (dlIdx[2] + 1) % maxLen;
+      dlIdx[3] = (dlIdx[3] + 1) % maxLen;
+
+      // Stereo output: sum all 4 lines with decorrelation
+      outL[s] = (d[0] + d[1] - d[2] + d[3]) * 0.25;
+      outR[s] = (d[0] - d[1] + d[2] + d[3]) * 0.25;
+
+      if (gateMode && Math.abs(x) > 0.001) gateEnv = 1.0;
+      if (gateMode) gateEnv *= gateDecay;
+    }
+  };
 
   const wet = actx.createGain();
   wet.gain.value = 0.5;
-
-  combMixer.connect(ap1.input);
-  ap1.output.connect(ap2.input);
-  ap2.output.connect(ap3.input);
-  ap3.output.connect(wet);
+  preEQ.connect(fdnNode);
+  fdnNode.connect(wet);
   wet.connect(output);
 
   function applyMode(m, timeScale) {
     const cfg = MODES[m];
-    const t = 0.3 + (timeScale / 100) * 2.5;
-    const now = actx.currentTime;
-    const ramp = now + 0.05;
-    for (let i = 0; i < 4; i++) {
-      combs[i].delayTime.linearRampToValueAtTime(cfg.delays[i] * t, ramp);
-      combFBs[i].fb.gain.linearRampToValueAtTime(cfg.decay * Math.min(0.95, t / 3), ramp);
-      combFBs[i].lpf.frequency.linearRampToValueAtTime(cfg.lpf, ramp);
-    }
-    ap1.delay.delayTime.linearRampToValueAtTime(cfg.ap[0] * t, ramp);
-    ap2.delay.delayTime.linearRampToValueAtTime(cfg.ap[1] * t, ramp);
-    ap3.delay.delayTime.linearRampToValueAtTime(cfg.ap[2] * t, ramp);
+    const t = 0.3 + (timeScale / 100) * 1.7;
+    decay = Math.min(0.95, cfg.decay * (0.7 + t * 0.3));
+    dampCoeff = 1 - Math.exp(-2 * Math.PI * cfg.dampFreq / sr);
+    for (let i = 0; i < 4; i++) dlLens[i] = Math.min(maxLen - 1, Math.max(1, Math.round(cfg.delays[i] * t * sr)));
+    pdLen = Math.min(pdMax - 1, Math.max(0, Math.round(cfg.predelay * t * sr)));
+    gateMode = cfg.gate;
   }
 
   const pedal = {
@@ -1923,7 +1969,7 @@ function createRV2() {
     enabled: false,
     input: input,
     output: output,
-    nodes: { input, output, dry, preEQ, combs, combFBs, combMixer, ap1, ap2, ap3, wet },
+    nodes: { input, output, dry, preEQ, fdnNode, wet },
     params: { level: 50, preEq: 50, time: 50, mode: 0 },
     defaultParams: { level: 50, preEq: 50, time: 50, mode: 0 },
     knobDefs: [
@@ -1960,6 +2006,197 @@ function createRV2() {
   pedal.updatePreEq(50);
   pedal.updateTime(50);
   pedal.updateMode(0);
+
+  return pedal;
+}
+
+function createCV1() {
+  ensureAudio();
+  const id = 'pedal_' + (pedalIdCounter++);
+  const sr = actx.sampleRate;
+
+  const input = actx.createGain();
+  input.gain.value = 1;
+  const output = actx.createGain();
+  output.gain.value = 1;
+
+  const dry = actx.createGain();
+  dry.gain.value = 1;
+  input.connect(dry);
+  dry.connect(output);
+
+  // CloudSeed-inspired FDN with heavy diffusion and modulated delays
+  const maxLen = Math.round(0.6 * sr);
+
+  // 8 input diffusion allpasses — dense smearing
+  const inApLens = [
+    Math.round(0.0037*sr), Math.round(0.0059*sr), Math.round(0.0083*sr), Math.round(0.0117*sr),
+    Math.round(0.0149*sr), Math.round(0.0191*sr), Math.round(0.0233*sr), Math.round(0.0293*sr)
+  ];
+  const inAp = inApLens.map(len => ({ buf: new Float32Array(len), idx: 0, len }));
+  let inApCoeff = 0.6;
+
+  // 4 feedback-path diffusion allpasses
+  const fbApLens = [
+    Math.round(0.0061*sr), Math.round(0.0089*sr), Math.round(0.0121*sr), Math.round(0.0157*sr)
+  ];
+  const fbAp = fbApLens.map(len => ({ buf: new Float32Array(len), idx: 0, len }));
+  let fbApCoeff = 0.6;
+
+  // 4 modulated delay lines
+  const baseDlLens = [0.0353, 0.0479, 0.0631, 0.0797];
+  const dl = [new Float32Array(maxLen), new Float32Array(maxLen), new Float32Array(maxLen), new Float32Array(maxLen)];
+  const dlIdx = [0, 0, 0, 0];
+  let dlLens = baseDlLens.map(d => Math.round(d * sr));
+
+  // LFO state for delay modulation — each line has a different frequency
+  const lfoPhase = [0, 0, 0, 0];
+  const lfoBaseFreqs = [0.31, 0.37, 0.43, 0.53];
+  let lfoFreqs = lfoBaseFreqs.slice();
+  let lfoDepth = 12;
+
+  // Damping
+  const dampState = [0, 0, 0, 0];
+  let dampCoeff = 1 - Math.exp(-2 * Math.PI * 4000 / sr);
+
+  let decay = 0.7;
+
+  function processAp(ap, x, coeff) {
+    const delayed = ap.buf[ap.idx];
+    const v = x + delayed * coeff;
+    ap.buf[ap.idx] = v;
+    ap.idx = (ap.idx + 1) % ap.len;
+    return delayed - v * coeff;
+  }
+
+  const cvNode = actx.createScriptProcessor(1024, 1, 2);
+  cvNode.onaudioprocess = function(e) {
+    const inp = e.inputBuffer.getChannelData(0);
+    const outL = e.outputBuffer.getChannelData(0);
+    const outR = e.outputBuffer.getChannelData(1);
+    const twoPiOverSr = 2 * Math.PI / sr;
+
+    for (let s = 0; s < inp.length; s++) {
+      let x = inp[s];
+
+      // Input diffusion: 8 series allpasses
+      for (let a = 0; a < 8; a++) x = processAp(inAp[a], x, inApCoeff);
+
+      // Read from modulated delay lines (interpolated)
+      const r = [0, 0, 0, 0];
+      for (let i = 0; i < 4; i++) {
+        lfoPhase[i] += lfoFreqs[i] * twoPiOverSr;
+        if (lfoPhase[i] > 6.283185) lfoPhase[i] -= 6.283185;
+        const modOffset = Math.sin(lfoPhase[i]) * lfoDepth;
+        const readPos = dlLens[i] + modOffset;
+        const readInt = Math.floor(readPos);
+        const frac = readPos - readInt;
+        const idx0 = (dlIdx[i] - readInt + maxLen) % maxLen;
+        const idx1 = (idx0 - 1 + maxLen) % maxLen;
+        r[i] = dl[i][idx0] * (1 - frac) + dl[i][idx1] * frac;
+      }
+
+      // Damping LPF
+      for (let i = 0; i < 4; i++) dampState[i] += dampCoeff * (r[i] - dampState[i]);
+
+      // Feedback-path diffusion allpasses
+      const d = [
+        processAp(fbAp[0], dampState[0], fbApCoeff),
+        processAp(fbAp[1], dampState[1], fbApCoeff),
+        processAp(fbAp[2], dampState[2], fbApCoeff),
+        processAp(fbAp[3], dampState[3], fbApCoeff)
+      ];
+
+      // Hadamard mixing
+      const h0 = 0.5 * (d[0] + d[1] + d[2] + d[3]);
+      const h1 = 0.5 * (d[0] - d[1] + d[2] - d[3]);
+      const h2 = 0.5 * (d[0] + d[1] - d[2] - d[3]);
+      const h3 = 0.5 * (d[0] - d[1] - d[2] + d[3]);
+
+      // Write back: input + feedback
+      dl[0][dlIdx[0]] = x * 0.5 + h0 * decay;
+      dl[1][dlIdx[1]] = x * 0.5 + h1 * decay;
+      dl[2][dlIdx[2]] = x * 0.5 + h2 * decay;
+      dl[3][dlIdx[3]] = x * 0.5 + h3 * decay;
+
+      dlIdx[0] = (dlIdx[0] + 1) % maxLen;
+      dlIdx[1] = (dlIdx[1] + 1) % maxLen;
+      dlIdx[2] = (dlIdx[2] + 1) % maxLen;
+      dlIdx[3] = (dlIdx[3] + 1) % maxLen;
+
+      // Stereo output with decorrelation
+      outL[s] = (d[0] + d[1] - d[2] + d[3]) * 0.25;
+      outR[s] = (d[0] - d[1] + d[2] + d[3]) * 0.25;
+    }
+  };
+
+  const wet = actx.createGain();
+  wet.gain.value = 0.5;
+  input.connect(cvNode);
+  cvNode.connect(wet);
+  wet.connect(output);
+
+  const pedal = {
+    id,
+    type: 'cv1',
+    name: 'CLOUD',
+    fullName: 'CV-1',
+    enabled: false,
+    input: input,
+    output: output,
+    nodes: { input, output, dry, cvNode, wet },
+    params: { decay: 70, size: 50, mod: 40, rate: 30, damp: 50, dfuse: 60 },
+    defaultParams: { decay: 70, size: 50, mod: 40, rate: 30, damp: 50, dfuse: 60 },
+    knobDefs: [
+      { param: 'decay', label: 'DECAY' },
+      { param: 'size',  label: 'SIZE' },
+      { param: 'mod',   label: 'MOD' },
+      { param: 'rate',  label: 'RATE' },
+      { param: 'damp',  label: 'DAMP' },
+      { param: 'dfuse', label: 'DFUSE' }
+    ],
+    updateDecay(val) {
+      this.params.decay = val;
+      decay = 0.3 + (val / 100) * 0.69;
+    },
+    updateSize(val) {
+      this.params.size = val;
+      const scale = 0.3 + (val / 100) * 1.7;
+      for (let i = 0; i < 4; i++) dlLens[i] = Math.min(maxLen - 2, Math.max(1, Math.round(baseDlLens[i] * scale * sr)));
+    },
+    updateMod(val) {
+      this.params.mod = val;
+      lfoDepth = (val / 100) * 40;
+    },
+    updateRate(val) {
+      this.params.rate = val;
+      const rateScale = 0.05 + (val / 100) * 4.95;
+      for (let i = 0; i < 4; i++) lfoFreqs[i] = lfoBaseFreqs[i] * rateScale;
+    },
+    updateDamp(val) {
+      this.params.damp = val;
+      const freq = 800 + (val / 100) * 12000;
+      dampCoeff = 1 - Math.exp(-2 * Math.PI * freq / sr);
+    },
+    updateDfuse(val) {
+      this.params.dfuse = val;
+      const c = 0.3 + (val / 100) * 0.45;
+      inApCoeff = c;
+      fbApCoeff = c;
+    },
+    toggle() {
+      this.enabled = !this.enabled;
+      rebuildChain();
+      renderBoard();
+    }
+  };
+
+  pedal.updateDecay(70);
+  pedal.updateSize(50);
+  pedal.updateMod(40);
+  pedal.updateRate(30);
+  pedal.updateDamp(50);
+  pedal.updateDfuse(60);
 
   return pedal;
 }
@@ -2030,6 +2267,14 @@ function formatParamVal(p, param, val) {
     if (param === 'time') return (val / 10).toFixed(1);
     const m = Math.min(5, Math.floor(val / 17));
     if (param === 'mode') return ['ROOM','HAL1','HAL2','PLAT','GATE','P.DL'][m];
+  }
+  if (p.type === 'cv1') {
+    if (param === 'decay') return (val / 10).toFixed(1);
+    if (param === 'size') return (val / 10).toFixed(1);
+    if (param === 'mod') return (val / 10).toFixed(1);
+    if (param === 'rate') return (0.05 + (val / 100) * 4.95).toFixed(2);
+    if (param === 'damp') return (val / 10).toFixed(1);
+    if (param === 'dfuse') return (val / 10).toFixed(1);
   }
   return Math.round(val);
 }

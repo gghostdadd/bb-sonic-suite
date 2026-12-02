@@ -229,6 +229,8 @@ const POS_LABELS = ['C4','D4','E4','F4','G4','A4','B4','C5','D5','E5','F5','G5',
 
 // ── STATE ─────────────────────────────────────────
 let midiAccess = null;
+let midiBus = null;
+try { midiBus = new BroadcastChannel('bb-midi-bus'); } catch(e) {}
 let currentInputIds = [];
 let selectedInputId = 'all';
 let inputs = [];
@@ -580,53 +582,60 @@ async function requestMidi() {
   try {
     midiAccess = await navigator.requestMIDIAccess({ sysex: false });
     midiAccess.onstatechange = onStateChange;
-    populateInputs();
-    connectInputs();
     startTime = performance.now();
     errorMsg = '';
   } catch (e) {
     errorMsg = '?ERR: MIDI ACCESS DENIED';
   }
+  populateInputs();
+  connectInputs();
 }
 
 function onStateChange() { populateInputs(); connectInputs(); }
 
 function populateInputs() {
-  if (!midiAccess) return;
   inputs = [];
-  for (const input of midiAccess.inputs.values()) {
-    if (input.state === 'connected') inputs.push({ id: input.id, name: input.name || 'UNKNOWN' });
+  if (midiAccess) {
+    for (const input of midiAccess.inputs.values()) {
+      if (input.state === 'connected') inputs.push({ id: input.id, name: input.name || 'UNKNOWN' });
+    }
   }
   const sel = document.getElementById('midi-select');
-  sel.innerHTML = '';
-  if (inputs.length === 0) {
-    const opt = document.createElement('option');
-    opt.value = ''; opt.textContent = '── NO DEVICES ──';
-    sel.appendChild(opt);
-    selectedInputId = '';
-    return;
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">── NONE ──</option>';
+  if (midiBus) sel.innerHTML += '<option value="__bb_bus__">BB BUS</option>';
+  if (inputs.length > 0) {
+    const allOpt = document.createElement('option');
+    allOpt.value = 'all'; allOpt.textContent = 'ALL INPUTS (' + inputs.length + ')';
+    sel.appendChild(allOpt);
+    inputs.forEach(inp => {
+      const opt = document.createElement('option');
+      opt.value = inp.id;
+      opt.textContent = inp.name.length > 40 ? inp.name.slice(0,37) + '...' : inp.name;
+      sel.appendChild(opt);
+    });
   }
-  const allOpt = document.createElement('option');
-  allOpt.value = 'all'; allOpt.textContent = 'ALL INPUTS (' + inputs.length + ')';
-  sel.appendChild(allOpt);
-  inputs.forEach(inp => {
-    const opt = document.createElement('option');
-    opt.value = inp.id;
-    opt.textContent = inp.name.length > 40 ? inp.name.slice(0,37) + '...' : inp.name;
-    sel.appendChild(opt);
-  });
-  if (selectedInputId && (selectedInputId === 'all' || inputs.find(i => i.id === selectedInputId))) {
-    sel.value = selectedInputId;
-  } else { selectedInputId = 'all'; sel.value = 'all'; }
+  if (prev && sel.querySelector(`option[value="${prev}"]`)) {
+    sel.value = prev;
+  }
+  selectedInputId = sel.value;
 }
 
 function switchInput() { selectedInputId = document.getElementById('midi-select').value; connectInputs(); }
 
 function connectInputs() {
-  if (!midiAccess) return;
-  for (const input of midiAccess.inputs.values()) input.onmidimessage = null;
+  if (midiAccess) {
+    for (const input of midiAccess.inputs.values()) input.onmidimessage = null;
+  }
+  if (midiBus) midiBus.onmessage = null;
   currentInputIds = [];
   if (!selectedInputId) return;
+
+  if (selectedInputId === '__bb_bus__' && midiBus) {
+    midiBus.onmessage = (e) => onMidiMessage({ data: new Uint8Array(e.data) });
+    return;
+  }
+  if (!midiAccess) return;
   for (const input of midiAccess.inputs.values()) {
     if (input.state !== 'connected') continue;
     if (selectedInputId === 'all' || input.id === selectedInputId) {
