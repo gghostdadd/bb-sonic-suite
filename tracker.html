@@ -261,6 +261,8 @@ let currentInput = null;
 let currentOutput = null;
 let midiBus = null;
 try { midiBus = new BroadcastChannel('bb-midi-bus'); } catch(e) {}
+let clockBus = null;
+try { clockBus = new BroadcastChannel('bb-midi-clock'); } catch(e) {}
 let midiChannel = 0; // 0-15
 let kbOctave = 4;
 let scaleRoot = 0; // 0=C .. 11=B
@@ -843,21 +845,28 @@ function getTicksPerStep() {
   return 96 / speed;
 }
 
+function sendClock(msg) {
+  sendMidiOut(msg);
+  if (clockBus) {
+    try { clockBus.postMessage(msg); } catch(e) {}
+  }
+}
+
 function startClock() {
-  if (syncEnabled) return; // don't send clock when slaved
-  sendMidiOut([0xFA]); // MIDI Start
+  if (syncEnabled) return;
+  sendClock([0xFA]);
   startClockTimer();
 }
 
 function continueClock() {
   if (syncEnabled) return;
-  sendMidiOut([0xFB]); // MIDI Continue
+  sendClock([0xFB]);
   startClockTimer();
 }
 
 function stopClock() {
   if (syncEnabled) return;
-  sendMidiOut([0xFC]); // MIDI Stop
+  sendClock([0xFC]);
   if (clockTimer) { clearInterval(clockTimer); clockTimer = null; }
 }
 
@@ -865,7 +874,7 @@ function startClockTimer() {
   if (clockTimer) clearInterval(clockTimer);
   const tickMs = 60000 / bpm / 24;
   clockTimer = setInterval(() => {
-    sendMidiOut([0xF8]); // MIDI Clock tick
+    sendClock([0xF8]);
   }, tickMs);
 }
 
@@ -874,7 +883,7 @@ function updateClockRate() {
     clearInterval(clockTimer);
     const tickMs = 60000 / bpm / 24;
     clockTimer = setInterval(() => {
-      sendMidiOut([0xF8]);
+      sendClock([0xF8]);
     }, tickMs);
   }
 }
@@ -1069,14 +1078,23 @@ function switchOutput() {
   }
 }
 
+function onClockMessage(e) {
+  const data = e.data;
+  if (data[0] === 0xF8) handleSyncTick();
+  else if (data[0] === 0xFA) handleSyncStart();
+  else if (data[0] === 0xFB) handleSyncContinue();
+  else if (data[0] === 0xFC) handleSyncStop();
+}
+
 function onMidiMessage(e) {
   const data = e.data;
 
-  // Handle system realtime messages (no channel nibble)
-  if (data[0] === 0xF8) { handleSyncTick(); return; }
-  if (data[0] === 0xFA) { handleSyncStart(); return; }
-  if (data[0] === 0xFB) { handleSyncContinue(); return; }
-  if (data[0] === 0xFC) { handleSyncStop(); return; }
+  // Handle clock from hardware MIDI input
+  const b = data[0];
+  if (b === 0xF8 || b === 0xFA || b === 0xFB || b === 0xFC) {
+    onClockMessage(e);
+    return;
+  }
 
   const status = data[0] & 0xF0;
 
@@ -1362,6 +1380,9 @@ function spdChanged() {
 
 // ── INIT ──────────────────────────────────────────
 requestMidi();
+if (clockBus) {
+  clockBus.onmessage = (e) => onClockMessage({ data: e.data });
+}
 updateButtons();
 
 // Render loop
