@@ -148,7 +148,7 @@ body {
     </div>
     <div class="panel-row">
       <label style="font-family:monospace;font-size:11px;color:#FFF;text-shadow:0 0 8px rgba(255,255,255,0.35);letter-spacing:1px;">CH:</label>
-      <select id="midi-ch-select" class="crt-select" style="width:48px;"></select>
+      <select id="midi-ch-select" class="crt-select" style="width:48px;" onchange="midiChannel=parseInt(this.value)"></select>
       <label style="font-family:monospace;font-size:11px;color:#FFF;text-shadow:0 0 8px rgba(255,255,255,0.35);letter-spacing:1px;">BPM:</label>
       <input type="number" id="bpm-input" class="crt-input" min="20" max="999" value="120" style="width:48px;text-align:right;" onchange="bpmChanged()">
       <label style="font-family:monospace;font-size:11px;color:#FFF;text-shadow:0 0 8px rgba(255,255,255,0.35);letter-spacing:1px;">LEN:</label>
