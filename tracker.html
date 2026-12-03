@@ -769,6 +769,7 @@ function playStep() {
   }
 
   if (!syncEnabled) {
+    sendTabSync('step');
     playTimer = setTimeout(playStep, getStepMs());
   }
 }
@@ -786,6 +787,7 @@ function startPlayback() {
   playing = true;
   if (!recording) playRow = cursorRow;
   startClock();
+  sendTabSync('start');
   playStep();
   updateButtons();
 }
@@ -796,6 +798,7 @@ function stopPlayback() {
   allNotesOff();
   if (playTimer) { clearTimeout(playTimer); playTimer = null; }
   stopClock();
+  sendTabSync('stop');
   updateButtons();
   render();
 }
@@ -838,34 +841,17 @@ function updateButtons() {
 }
 
 // ── MIDI CLOCK ───────────────────────────────────
-function getTicksPerStep() {
-  // 24 PPQN = 24 ticks per quarter note
-  // speed is rows per beat: 4 = quarter, 8 = eighth, etc.
-  return 96 / speed;
-}
 
-function sendClock(msg) {
-  sendMidiOut(msg);
-  try {
-    localStorage.setItem('bb-clock', JSON.stringify({ m: msg[0], s: ++clockSeq }));
-  } catch(e) {}
-}
-
+// Hardware MIDI clock (24 PPQN) — sent on the selected MIDI output
 function startClock() {
   if (syncEnabled) return;
-  sendClock([0xFA]);
-  startClockTimer();
-}
-
-function continueClock() {
-  if (syncEnabled) return;
-  sendClock([0xFB]);
+  sendMidiOut([0xFA]);
   startClockTimer();
 }
 
 function stopClock() {
   if (syncEnabled) return;
-  sendClock([0xFC]);
+  sendMidiOut([0xFC]);
   if (clockTimer) { clearInterval(clockTimer); clockTimer = null; }
 }
 
@@ -873,7 +859,7 @@ function startClockTimer() {
   if (clockTimer) clearInterval(clockTimer);
   const tickMs = 60000 / bpm / 24;
   clockTimer = setInterval(() => {
-    sendClock([0xF8]);
+    sendMidiOut([0xF8]);
   }, tickMs);
 }
 
@@ -882,16 +868,48 @@ function updateClockRate() {
     clearInterval(clockTimer);
     const tickMs = 60000 / bpm / 24;
     clockTimer = setInterval(() => {
-      sendClock([0xF8]);
+      sendMidiOut([0xF8]);
     }, tickMs);
   }
+}
+
+// Inter-tab sync via localStorage (step-level, not tick-level)
+function sendTabSync(cmd) {
+  try {
+    localStorage.setItem('bb-clock', JSON.stringify({ c: cmd, b: bpm, s: ++clockSeq }));
+  } catch(e) {}
+}
+
+function onTabSync(d) {
+  if (!syncEnabled) return;
+  if (d.c === 'step') {
+    bpm = d.b;
+    document.getElementById('bpm-input').value = bpm;
+    if (playing) playStepSync();
+  } else if (d.c === 'start') {
+    bpm = d.b;
+    document.getElementById('bpm-input').value = bpm;
+    playRow = 0;
+    playing = true;
+    updateButtons();
+    playStepSync();
+  } else if (d.c === 'stop') {
+    playing = false;
+    recording = false;
+    allNotesOff();
+    updateButtons();
+    render();
+  }
+}
+
+// Hardware MIDI clock receive (24 PPQN tick counting)
+function getTicksPerStep() {
+  return 96 / speed;
 }
 
 function handleSyncTick() {
   if (!syncEnabled) return;
   const now = performance.now();
-
-  // Detect BPM from incoming clock
   if (syncLastTime > 0) {
     const delta = now - syncLastTime;
     syncBpmFilter.push(delta);
@@ -906,35 +924,10 @@ function handleSyncTick() {
     }
   }
   syncLastTime = now;
-
-  // Count ticks and advance steps
   syncTickCount++;
   if (syncTickCount >= getTicksPerStep()) {
     syncTickCount = 0;
-    if (playing) {
-      playStepSync();
-    }
-  }
-}
-
-function playStepSync() {
-  render();
-  allNotesOff();
-
-  const step = pattern[playRow];
-  if (step.note !== null && step.note >= 0) {
-    playStepNote(step);
-  } else if (step.note === -1) {
-    // Note-off: handled by allNotesOff
-  }
-
-  playRow++;
-  if (playRow >= patternLen) {
-    if (loopEnabled) {
-      playRow = 0;
-    } else {
-      stopPlayback();
-    }
+    if (playing) playStepSync();
   }
 }
 
@@ -969,15 +962,27 @@ function handleSyncContinue() {
   render();
 }
 
+function playStepSync() {
+  render();
+  allNotesOff();
+  const step = pattern[playRow];
+  if (step.note !== null && step.note >= 0) {
+    playStepNote(step);
+  }
+  playRow++;
+  if (playRow >= patternLen) {
+    if (loopEnabled) playRow = 0;
+    else stopPlayback();
+  }
+}
+
 function toggleSync() {
   syncEnabled = !syncEnabled;
   const bpmInput = document.getElementById('bpm-input');
   if (syncEnabled) {
     bpmInput.disabled = true;
     bpmInput.style.opacity = '0.5';
-    // Stop internal clock if running
     if (clockTimer) { clearInterval(clockTimer); clockTimer = null; }
-    // Stop internal step timer
     if (playTimer) { clearTimeout(playTimer); playTimer = null; }
     syncTickCount = 0;
     syncBpmFilter = [];
@@ -1382,8 +1387,7 @@ requestMidi();
 window.addEventListener('storage', (e) => {
   if (e.key !== 'bb-clock' || !e.newValue) return;
   try {
-    const d = JSON.parse(e.newValue);
-    onClockMessage({ data: [d.m] });
+    onTabSync(JSON.parse(e.newValue));
   } catch(ex) {}
 });
 updateButtons();
