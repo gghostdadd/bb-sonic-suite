@@ -261,8 +261,7 @@ let currentInput = null;
 let currentOutput = null;
 let midiBus = null;
 try { midiBus = new BroadcastChannel('bb-midi-bus'); } catch(e) {}
-let clockBus = null;
-try { clockBus = new BroadcastChannel('bb-midi-clock'); } catch(e) {}
+let clockSeq = 0; // counter to ensure each localStorage write triggers a storage event
 let midiChannel = 0; // 0-15
 let kbOctave = 4;
 let scaleRoot = 0; // 0=C .. 11=B
@@ -847,9 +846,9 @@ function getTicksPerStep() {
 
 function sendClock(msg) {
   sendMidiOut(msg);
-  if (clockBus) {
-    try { clockBus.postMessage(msg); } catch(e) {}
-  }
+  try {
+    localStorage.setItem('bb-clock', JSON.stringify({ m: msg[0], s: ++clockSeq }));
+  } catch(e) {}
 }
 
 function startClock() {
@@ -1380,9 +1379,13 @@ function spdChanged() {
 
 // ── INIT ──────────────────────────────────────────
 requestMidi();
-if (clockBus) {
-  clockBus.onmessage = (e) => onClockMessage({ data: e.data });
-}
+window.addEventListener('storage', (e) => {
+  if (e.key !== 'bb-clock' || !e.newValue) return;
+  try {
+    const d = JSON.parse(e.newValue);
+    onClockMessage({ data: [d.m] });
+  } catch(ex) {}
+});
 updateButtons();
 
 // Render loop
